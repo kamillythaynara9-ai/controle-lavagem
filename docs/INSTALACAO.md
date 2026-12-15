@@ -19,7 +19,7 @@ Leva uns 15 minutos. Nada aqui custa dinheiro.
    clique em **Avançado** e depois em **Acessar Controle de Lavagem (não seguro)** e em **Permitir**.
    *Por que aparece isso:* o código é seu, só não passou pela revisão do Google (isso é para apps vendidos a muita gente).
    Ele pede para mexer nesta planilha e criar a pasta das fotos no seu Drive.
-3. Aparecem as abas **Lavagens**, **Tipos de lavagem** e **Funcionários**, e a pasta
+3. Aparecem a aba do mês atual (ex.: **12 - Dezembro 2026**), **Tipos de lavagem** e **Funcionários**, e a pasta
    **Controle de Lavagem · Fotos das placas** no seu Drive.
 4. Na aba **Tipos de lavagem**, troque os exemplos pelas lavagens de verdade (uma por linha).
    Para tirar uma lavagem do app sem apagar, mude a coluna **Ativo** para NÃO.
@@ -55,7 +55,7 @@ Leva uns 15 minutos. Nada aqui custa dinheiro.
 
 ## Como conferir que está funcionando
 1. Faça uma lavagem de teste no celular.
-2. Em alguns segundos aparece uma linha nova na aba **Lavagens** com a miniatura da placa, e a foto na pasta do Drive.
+2. Em alguns segundos aparece uma linha nova na aba do mês (ex.: **12 - Dezembro 2026**) com a miniatura da placa, e a foto na pasta do Drive.
 3. Teste sem internet: ligue o modo avião, registre uma lavagem (o topo mostra "Sem internet · 1 na fila"),
    desligue o modo avião e veja a linha chegar na planilha, uma vez só.
 4. Apague as linhas de teste depois.

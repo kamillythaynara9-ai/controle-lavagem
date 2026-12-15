@@ -3,7 +3,8 @@
  *
  * Este código fica DENTRO da Planilha Google (Extensões > Apps Script).
  * Ele recebe cada lavagem enviada pelo aplicativo, guarda a foto da placa
- * no Google Drive e escreve uma linha na aba "Lavagens".
+ * no Google Drive e escreve uma linha na aba do MÊS da lavagem
+ * (ex.: "01 - Janeiro 2027"). A aba do mês é criada sozinha quando o mês vira.
  *
  * Segurança (resumo; detalhes em docs/SEGURANCA.md):
  * - Cada funcionário entra com nome + PIN. O PIN nunca fica guardado como
@@ -14,7 +15,9 @@
  * - Textos que começam com = + - @ são gravados como texto (não viram fórmula).
  */
 
-var ABA_LAVAGENS = 'Lavagens';
+var ABA_LAVAGENS = 'Lavagens'; // aba antiga (antes de separar por mês)
+var MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto',
+  'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 var ABA_TIPOS = 'Tipos de lavagem';
 var ABA_FUNC = 'Funcionários';
 var FUSO = 'America/Sao_Paulo';
@@ -132,9 +135,12 @@ function acaoRegistrar_(corpo) {
     : func.nome === sessao.nome ? func.nome
     : func.nome + ' (enviado por ' + sessao.nome + ')';
 
-  var aba = aba_(ABA_LAVAGENS);
+  // Cada lavagem vai para a aba do mês em que foi FEITA (data do celular),
+  // mesmo que chegue depois (ex.: ficou sem internet na virada do mês).
+  var quando = new Date(r.criadoEm);
+  var aba = abaDoMes_(quando, false);
   // Já chegou antes (reenvio)? Responde na hora, sem esperar a fila de gravação.
-  if (idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
+  if (aba && idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
   // A foto vai para o Drive ANTES da trava: é a parte demorada (1 a 3 s) e assim
   // vários celulares não ficam esperando um ao outro. Se a mesma lavagem chegar
   // duas vezes ao mesmo tempo, salvarFoto_ reaproveita o arquivo pelo ID.
@@ -145,10 +151,10 @@ function acaoRegistrar_(corpo) {
     return erro_('ocupado', 'A planilha está recebendo muitas lavagens agora. O app tenta de novo sozinho.');
   }
   try {
+    aba = abaDoMes_(quando, true);
     garantirColunas_(aba);
     if (idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
 
-    var quando = new Date(r.criadoEm);
     var linha = [
       '', r.placa, r.padrao, quando, quando, texto_(r.lavagens.join(' + ')), texto_(nomeFunc),
       texto_(r.obs), r.placaLida, r.corrigida ? 'Sim' : 'Não', '', new Date(), r.id
@@ -343,10 +349,7 @@ function configurar() {
   ss.setSpreadsheetTimeZone(FUSO);
   ss.setSpreadsheetLocale('pt_BR');
 
-  var lav = prepararAba_(ABA_LAVAGENS, CAB_LAVAGENS);
-  [140, 100, 90, 95, 60, 220, 130, 220, 120, 110, 100, 150, 120]
-    .forEach(function (w, i) { lav.setColumnWidth(i + 1, w); });
-  lav.getRange('B:B').setFontWeight('bold').setFontFamily('Roboto Mono');
+  abaDoMes_(new Date(), true);
 
   var tipos = prepararAba_(ABA_TIPOS, CAB_TIPOS);
   if (tipos.getLastRow() < 2) {
@@ -484,15 +487,81 @@ function prepararAba_(nome, cabecalho) {
   return aba;
 }
 
+// ---------------------------------------------------------------- abas por mês
+
+function nomeAbaMes_(quando) {
+  var m = Number(Utilities.formatDate(quando, FUSO, 'MM'));
+  return (m < 10 ? '0' : '') + m + ' - ' + MESES[m - 1] + ' ' + Utilities.formatDate(quando, FUSO, 'yyyy');
+}
+
+// "12 - Dezembro 2026" -> 202612 (para pôr as abas em ordem, inclusive na virada do ano)
+function chaveAbaMes_(nome) {
+  var x = /^(\d{2}) - \S+ (\d{4})$/.exec(nome);
+  return x ? Number(x[2]) * 100 + Number(x[1]) : null;
+}
+
+/**
+ * Aba do mês da lavagem. Com criar = true, cria a aba (com cabeçalho e formato)
+ * se ainda não existir, na ordem dos meses, antes das abas de configuração.
+ * Chame com criar = true só dentro da trava, para não criar a mesma aba duas vezes.
+ */
+function abaDoMes_(quando, criar) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var nome = nomeAbaMes_(quando);
+  var aba = ss.getSheetByName(nome);
+  if (aba || !criar) return aba;
+  aba = separarAbaAntiga_(nome);
+  if (aba) return aba;
+  var chave = chaveAbaMes_(nome);
+  var antes = ss.getSheets().filter(function (a) {
+    var k = chaveAbaMes_(a.getName());
+    return k !== null && k < chave;
+  }).length;
+  aba = ss.insertSheet(nome, antes);
+  formatarAbaLavagens_(aba);
+  return aba;
+}
+
+/**
+ * A aba antiga "Lavagens" (de antes da separação por mês) vira a aba do mês
+ * dela, só renomeando: nada é apagado nem copiado. Se ela tiver lavagens de
+ * meses diferentes, fica como está (ninguém mexe sem a dona pedir).
+ * Devolve a aba se ela virou justamente a aba procurada.
+ */
+function separarAbaAntiga_(nomeProcurado) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var antiga = ss.getSheetByName(ABA_LAVAGENS);
+  if (!antiga) return null;
+  var nomes = {};
+  if (antiga.getLastRow() >= 2) {
+    antiga.getRange(2, COL.DATA, antiga.getLastRow() - 1, 1).getValues().forEach(function (l) {
+      if (Object.prototype.toString.call(l[0]) === '[object Date]' && !isNaN(l[0])) nomes[nomeAbaMes_(l[0])] = true;
+    });
+  }
+  var meses = Object.keys(nomes);
+  if (meses.length > 1) return null;
+  var novo = meses.length ? meses[0] : nomeProcurado;
+  if (ss.getSheetByName(novo)) return null;
+  antiga.setName(novo);
+  return novo === nomeProcurado ? antiga : null;
+}
+
+function formatarAbaLavagens_(aba) {
+  aba.getRange(1, 1, 1, CAB_LAVAGENS.length).setValues([CAB_LAVAGENS])
+    .setFontWeight('bold').setBackground('#0b5d7a').setFontColor('#ffffff');
+  aba.setFrozenRows(1);
+  [140, 100, 90, 95, 60, 220, 130, 220, 120, 110, 100, 150, 120]
+    .forEach(function (w, i) { aba.setColumnWidth(i + 1, w); });
+  aba.getRange('B:B').setFontWeight('bold').setFontFamily('Roboto Mono');
+}
+
 /**
  * A Planilha Google aguenta até 10 milhões de células no arquivo inteiro,
  * contando as colunas vazias. A aba nova vem com 26 colunas e só usamos 13:
  * apagar as 13 vazias dobra quantas lavagens cabem (de ~380 mil para ~760 mil).
- * Só apaga se estiverem vazias de verdade, e faz isso uma vez só.
+ * Só apaga se estiverem vazias de verdade. Vale para cada aba de mês.
  */
 function garantirColunas_(aba) {
-  var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('COLUNAS_OK')) return;
   var max = aba.getMaxColumns(), usadas = CAB_LAVAGENS.length;
   if (max > usadas) {
     var extras = aba.getRange(1, usadas + 1, Math.max(aba.getLastRow(), 1), max - usadas).getValues();
@@ -500,7 +569,6 @@ function garantirColunas_(aba) {
     if (!vazias) return; // tem algo escrito lá: não mexe
     aba.deleteColumns(usadas + 1, max - usadas);
   }
-  props.setProperty('COLUNAS_OK', '1');
 }
 
 function aba_(nome) {

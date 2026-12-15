@@ -28,10 +28,14 @@ export function ambiente(opcoes = {}) {
     appendRow(l) { this.dados.push([...l]); }
     deleteRow(n) { this.dados.splice(n - 1, 1); }
     getMaxColumns() { return this.maxCol ?? 26; } deleteColumns(i, n) { this.maxCol = (this.maxCol ?? 26) - n; }
+    getName() { return this.nome; }
+    setName(n) { if (abas.has(n)) throw new Error('Aba já existe: ' + n); abas.delete(this.nome); this.nome = n; abas.set(n, this); return this; }
     setRowHeight() {} setFrozenRows() {} setColumnWidth() {} getColumnWidth() { return 110; } hideColumns() {}
   }
-  const ss = { getSheetByName: (n) => abas.get(n) || null, insertSheet: (n) => { const a = new Aba(n); abas.set(n, a); return a; },
-    setSpreadsheetTimeZone() {}, setSpreadsheetLocale() {}, getSheets: () => [...abas.values()], deleteSheet() {} };
+  const ordem = []; // ordem das abas na planilha
+  const ss = { getSheetByName: (n) => abas.get(n) || null,
+    insertSheet: (n, i) => { if (abas.has(n)) throw new Error('Aba já existe: ' + n); const a = new Aba(n); abas.set(n, a); ordem.splice(i ?? ordem.length, 0, a); return a; },
+    setSpreadsheetTimeZone() {}, setSpreadsheetLocale() {}, getSheets: () => [...ordem], deleteSheet() {} };
   const pasta = (nome) => ({ nome, getId: () => 'pasta1', getFoldersByName: () => ({ hasNext: () => false }), createFolder: (n) => pasta(n),
     searchFiles: (q) => { const id = q.match(/"(.+)"/)[1]; const f = arquivos.filter((a) => a.nome.includes(id)); return { hasNext: () => f.length > 0, next: () => f[0] }; },
     createFile: (blob) => { const a = { nome: blob.nome, bytes: blob.bytes, getUrl: () => 'https://drive/' + blob.nome }; arquivos.push(a); return a; } });
@@ -68,6 +72,7 @@ export function ambiente(opcoes = {}) {
   func.appendRow(['Carlos', 'SIM', g.PIN_ESCONDIDO, new Date(), g.hash_(sal + ':1234'), sal]);
   func.appendRow(['Bia', 'NÃO', g.PIN_ESCONDIDO, new Date(), g.hash_(sal + ':1111'), sal]);
   const post = (corpo) => JSON.parse(g.doPost({ postData: { contents: JSON.stringify(corpo) } }).texto);
-  return { g, post, abas, arquivos, props, func };
+  const abaMes = (d = new Date()) => abas.get(g.nomeAbaMes_(d));
+  return { g, post, abas, arquivos, props, func, abaMes, ordem };
 }
 

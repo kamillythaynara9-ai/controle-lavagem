@@ -6,7 +6,7 @@
 2. **Leitor de placa**: Tesseract.js 7 (código aberto, licença Apache 2.0), copiado para `app/vendor/`.
    Roda no próprio celular: grátis, sem limite de fotos, funciona sem internet.
 3. **Receptor**: Google Apps Script dentro da planilha (`apps-script/Codigo.gs`), publicado como "App da Web".
-4. **Dados**: a Planilha Google (abas Lavagens, Tipos de lavagem, Funcionários) e uma pasta no Google Drive com as fotos.
+4. **Dados**: a Planilha Google (uma aba por mês, como "01 - Janeiro 2027", mais Tipos de lavagem e Funcionários) e uma pasta no Google Drive com as fotos.
 
 ## Por que assim (e não outras opções)
 | Opção | Por que não (por enquanto) |

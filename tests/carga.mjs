@@ -9,6 +9,10 @@ import crypto from 'node:crypto';
 import { iniciar } from './servidor-teste.mjs';
 import { ambiente } from './imitacao-google.mjs';
 
+// aba do mês (ou a antiga 'Lavagens', se nada foi gravado ainda)
+const abaLavagens = (abas) => [...abas.values()].find((a) => /^\d\d - /.test(a.nome)) ?? abas.get('Lavagens');
+
+
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
@@ -130,7 +134,7 @@ const segundos = (Date.now() - inicio) / 1000;
 console.log('');
 
 // ---------------------------------------------------------------- conferência
-const linhas = amb.abas.get('Lavagens').dados.slice(1);
+const linhas = abaLavagens(amb.abas).dados.slice(1);
 const ids = linhas.map((l) => l[12]);
 const unicos = new Set(ids);
 const perdidos = [...idsCriados].filter((id) => !unicos.has(id));

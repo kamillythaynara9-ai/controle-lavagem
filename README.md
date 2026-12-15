@@ -13,7 +13,7 @@ Tudo vai para uma **Planilha Google**, com a miniatura da placa na linha e a fot
 
 ```
 Celular (app)  ──►  Apps Script (dentro da planilha)  ──►  Planilha Google + pasta no Drive
- foto, leitura        confere o PIN/sessão,                 aba "Lavagens" com miniatura,
+ foto, leitura        confere o PIN/sessão,                 aba do mês com miniatura, 
  da placa, fila       valida, grava sem duplicar            placa, data, hora, lavagem...
  offline
 ```

@@ -1,6 +1,8 @@
 # A planilha (o "banco de dados")
 
-## Aba Lavagens (uma linha por lavagem, nunca editada pelo app depois de gravada)
+## Abas por mês (uma linha por lavagem, nunca editada pelo app depois de gravada)
+
+Cada mês tem a sua aba, com nome "MM - Mês AAAA" (ex.: "01 - Janeiro 2027"), em ordem, antes das abas de configuração. Quando o mês vira, a primeira lavagem do mês novo cria a aba sozinha. A lavagem vai para o mês em que foi FEITA (data do celular), mesmo que chegue atrasada. A antiga aba "Lavagens" foi renomeada para o mês dela, sem apagar nada.
 | Coluna | O que é |
 |---|---|
 | Foto da placa | Miniatura do recorte da placa, dentro da célula |
@@ -27,4 +29,4 @@ Pode filtrar, ordenar, colorir e criar abas de resumo à vontade. **Não renomei
 **Lava-rápido** para adicionar, trocar PIN ou excluir. Para bloquear sem excluir, mude Ativo para NÃO.
 
 ## Medir o acerto do leitor
-Porcentagem de leituras certas: `=1-CONT.SE(Lavagens!J:J;"Sim")/(CONT.VALORES(Lavagens!J:J)-1)`
+Porcentagem de leituras certas: `=1-CONT.SE('12 - Dezembro 2026'!J:J;"Sim")/(CONT.VALORES('12 - Dezembro 2026'!J:J)-1)` (troque pelo nome da aba do mês)

@@ -1,5 +1,10 @@
 # Mudanças
 
+## 1.4.3 (15/12/2026): planilha separada por mês (só o Codigo.gs mudou)
+- Cada mês tem a sua aba ("12 - Dezembro 2026", "01 - Janeiro 2027"...), criada sozinha na virada do mês, em ordem.
+- A lavagem vai para o mês em que foi feita, mesmo se chegar atrasada (sem internet na virada).
+- A aba antiga "Lavagens" vira a aba do mês dela só trocando o nome (nada apagado nem copiado).
+
 ## 1.4.2 (15/12/2026)
 - Logo da Detalhe Perfeito no topo e na tela de entrar, sem o fundo preto: versão escura (grafite e verde) no modo claro e a original (prata e verde) no modo escuro. Ícone do app não mudou.
 - Zoom da câmera até 3x (botões 1x, 2x, 3x e pinça de dois dedos só em cima da imagem da câmera). Usa o zoom de verdade da câmera quando o celular tem; senão, zoom digital. O resto do app não aumenta mais com pinça.
