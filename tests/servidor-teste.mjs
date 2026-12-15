@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const RAIZ = path.resolve(new URL('../app', import.meta.url).pathname);
-const PORTA = Number(process.env.PORTA || 8787);
+const PORTA_PADRAO = Number(process.env.PORTA || 8787);
 const vercel = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.gz': 'application/gzip' };
@@ -38,14 +38,23 @@ function api(corpo) {
   return { ok: false, erro: 'acao_invalida' };
 }
 
-export function iniciar() {
+/**
+ * opcoes.api(corpo): troca a planilha imitada (ex.: o Codigo.gs de verdade, no teste de carga).
+ * opcoes.caos(corpo): async; pode atrasar e devolver 'derrubar' | { status, texto } para simular falhas.
+ */
+export function iniciar(opcoes = {}) {
   const srv = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/exec' && req.method === 'POST') {
       let b = '';
       req.on('data', (c) => { b += c; });
-      req.on('end', () => {
-        const resposta = api(JSON.parse(b));
+      req.on('end', async () => {
+        const corpo = JSON.parse(b);
+        const caos = opcoes.caos ? await opcoes.caos(corpo, 'antes') : null;
+        if (caos === 'derrubar') { req.socket.destroy(); return; }
+        if (caos && caos.status) { res.writeHead(caos.status, { 'Content-Type': 'text/html' }); res.end(caos.texto || ''); return; }
+        const resposta = (opcoes.api || api)(corpo);
+        if (opcoes.caos && (await opcoes.caos(corpo, 'depois', resposta)) === 'derrubar') { req.socket.destroy(); return; }
         if (estado.derrubarProxima && JSON.parse(b).acao === 'registrar') {
           estado.derrubarProxima = false;
           req.socket.destroy(); // salvou, mas a resposta "se perdeu" (internet caiu)
@@ -67,7 +76,7 @@ export function iniciar() {
     res.writeHead(200, cab);
     fs.createReadStream(arq).pipe(res);
   });
-  return new Promise((ok) => srv.listen(PORTA, () => ok(srv)));
+  return new Promise((ok) => srv.listen(opcoes.porta || PORTA_PADRAO, () => ok(srv)));
 }
 
-if (process.argv[1] === new URL(import.meta.url).pathname) iniciar().then(() => console.log(`http://localhost:${PORTA}`));
+if (process.argv[1] === new URL(import.meta.url).pathname) iniciar().then(() => console.log(`http://localhost:${PORTA_PADRAO}`));

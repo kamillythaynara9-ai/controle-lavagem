@@ -1,5 +1,13 @@
 # Mudanças
 
+## 1.3.0 (15/12/2026): bateria de testes de carga, caos e segurança
+- Celular e envio em segundo plano não mandam a fila ao mesmo tempo (trava compartilhada).
+- Tela de entrar tenta buscar a lista de nomes de novo sozinha (antes ficava em "Sem conexão" até reabrir).
+- Memória do celular cheia: a lavagem é salva com a foto pequena e o app avisa (antes dava erro).
+- Lista de registros mostra as 150 mais recentes e a contagem da fila não carrega as fotos (5 a 14 vezes mais rápido com milhares guardadas).
+- Apps Script: foto vai para o Drive fora da trava (vários celulares não esperam um ao outro); planilha lotada responde "ocupado" e o app tenta de novo; apaga as 13 colunas vazias da aba Lavagens (cabe o dobro); lista de funcionários guardada 1 minuto; lavagem lançada no nome de outro funcionário aparece como "Ana (enviado por Carlos)".
+- Testes novos: tests/carga.mjs (vários celulares + caos), tests/fila-grande.mjs (milhares offline), segurança e dados maliciosos no Apps Script.
+
 ## 1.2.1 (15/12/2026)
 - Miniatura da placa na planilha sempre do mesmo tamanho (retângulo 2:1, placa inteira centralizada), coluna da foto mais larga (140 px) e linhas com 70 px. O número da placa fica na coluna do lado.
 

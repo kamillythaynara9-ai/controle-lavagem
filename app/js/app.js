@@ -5,7 +5,7 @@ import { abrirCamera, fecharCamera, capturar, deArquivo } from './camera.js';
 import { lerPlaca, prepararLeitor } from './ocr.js';
 import { limpar, padraoDaPlaca, formatarPlaca } from './placa.js';
 
-const VERSAO = '1.2.1';
+const VERSAO = '1.3.0';
 const $ = (id) => document.getElementById(id);
 
 const CHAVE_SESSAO = 'lavagem.sessao';
@@ -58,6 +58,12 @@ async function telaEntrar() {
   $('situacao').hidden = true;
   mostrarTela('tela-entrar');
   esquecerPin();
+  await carregarNomes();
+}
+
+let novaTentativaNomes;
+async function carregarNomes() {
+  clearTimeout(novaTentativaNomes);
   const sel = $('entrar-nome');
   if (!urlPlanilha()) {
     sel.innerHTML = '<option value="">App ainda não ligado à planilha</option>';
@@ -66,12 +72,16 @@ async function telaEntrar() {
   }
   try {
     const r = await chamar('funcionarios');
+    const escolhido = sel.value;
     sel.innerHTML = '<option value="">Escolha…</option>' +
       r.funcionarios.map((n) => `<option>${escapar(n)}</option>`).join('');
-    if (!r.funcionarios.length) $('entrar-dica').textContent = 'Nenhum funcionário cadastrado ainda na planilha.';
+    if (r.funcionarios.includes(escolhido)) sel.value = escolhido;
+    $('entrar-dica').textContent = r.funcionarios.length ? '' : 'Nenhum funcionário cadastrado ainda na planilha.';
   } catch (e) {
     sel.innerHTML = '<option value="">Sem conexão</option>';
-    $('entrar-dica').textContent = 'Para entrar pela primeira vez precisa de internet. Depois o app funciona sem.';
+    $('entrar-dica').textContent = 'Para entrar pela primeira vez precisa de internet. Tentando de novo sozinho…';
+    // Internet fraca ou planilha ocupada: busca a lista de novo sozinho, sem apagar o que já foi digitado.
+    novaTentativaNomes = setTimeout(() => { if (!$('tela-entrar').hidden) carregarNomes(); }, 5000);
   }
 }
 
@@ -258,26 +268,40 @@ $('form-lavagem').addEventListener('submit', async (e) => {
   if (!lavagens.length) { erro.textContent = 'Escolha a lavagem.'; return; }
   const botao = $('btn-salvar');
   botao.disabled = true;
+  const registro = {
+    id: crypto.randomUUID(),
+    criadoEm: atual.criadoEm,
+    placa,
+    placaLida: atual.placaLida,
+    corrigida: !!atual.placaLida && atual.placaLida !== placa,
+    lavagens,
+    obs: $('obs').value.trim().slice(0, 300),
+    funcionario: sessao.nome,
+    foto: atual.foto,
+    mini: atual.mini,
+  };
   try {
-    await fila.salvar({
-      id: crypto.randomUUID(),
-      criadoEm: atual.criadoEm,
-      placa,
-      placaLida: atual.placaLida,
-      corrigida: !!atual.placaLida && atual.placaLida !== placa,
-      lavagens,
-      obs: $('obs').value.trim().slice(0, 300),
-      funcionario: sessao.nome,
-      foto: atual.foto,
-      mini: atual.mini,
-    });
-    avisar(`Lavagem ${formatarPlaca(placa)} salva.`, 'ok');
+    let memoriaCheia = false;
+    try {
+      await fila.salvar(registro);
+    } catch (e) {
+      if (e?.name !== 'QuotaExceededError' || !registro.mini) throw e;
+      // Memória do celular cheia (muitos dias sem internet): guarda só a foto pequena
+      // da placa, que já serve de prova, para a lavagem não se perder.
+      memoriaCheia = true;
+      await fila.salvar({ ...registro, foto: registro.mini, obs: (registro.obs + ' [só foto pequena: celular sem espaço]').trim() });
+    }
+    avisar(memoriaCheia
+      ? `Lavagem ${formatarPlaca(placa)} salva, mas a memória do celular está cheia. Ligue a internet para enviar o que está guardado.`
+      : `Lavagem ${formatarPlaca(placa)} salva.`, memoriaCheia ? 'erro' : 'ok');
     fila.agendarEnvioNoFundo();
     limparFormulario();
     atualizarSituacao();
     sincronizar();
   } catch (err) {
-    erro.textContent = 'Não consegui salvar no celular. Tente de novo.';
+    erro.textContent = err?.name === 'QuotaExceededError'
+      ? 'A memória do celular está cheia. Ligue a internet para enviar as lavagens guardadas e tente de novo.'
+      : 'Não consegui salvar no celular. Tente de novo.';
   } finally {
     botao.disabled = false;
   }
@@ -354,7 +378,9 @@ async function desenharRegistros() {
   const ul = $('lista');
   for (const img of ul.querySelectorAll('img')) URL.revokeObjectURL(img.src);
   ul.innerHTML = lista.length ? '' : '<li class="vazio">Nenhuma lavagem registrada neste celular ainda.</li>';
-  for (const r of lista) {
+  // Mostra só as mais recentes: com milhares guardadas a tela ficaria lenta no celular.
+  const MOSTRAR = 150;
+  for (const r of lista.slice(0, MOSTRAR)) {
     const li = document.createElement('li');
     li.className = `item ${r.status}`;
     const quando = new Date(r.criadoEm);
@@ -370,6 +396,12 @@ async function desenharRegistros() {
         <span class="selo">${NOMES_STATUS[r.status] || r.status}</span>
         ${r.status !== 'enviado' ? `<button type="button" class="link perigo" data-excluir="${r.id}">Excluir</button>` : ''}
       </div>`;
+    ul.appendChild(li);
+  }
+  if (lista.length > MOSTRAR) {
+    const li = document.createElement('li');
+    li.className = 'vazio';
+    li.textContent = `Mostrando as ${MOSTRAR} mais recentes de ${lista.length}. Todas estão na planilha ou na fila.`;
     ul.appendChild(li);
   }
 }

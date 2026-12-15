@@ -2,75 +2,9 @@
 // (planilha, Drive, propriedades). Não substitui o teste na planilha de verdade.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
 import crypto from 'node:crypto';
 
-function ambiente() {
-  const abas = new Map();
-  const arquivos = [];
-  const props = new Map();
-  const cache = new Map();
-  class Faixa {
-    constructor(aba, r, c, nr = 1, nc = 1) { Object.assign(this, { aba, r, c, nr, nc }); }
-    getDisplayValues() { return this.getValues().map((l) => l.map((x) => String(x))); }
-    getValues() { return Array.from({ length: this.nr }, (_, i) => Array.from({ length: this.nc }, (_, j) => this.aba.celula(this.r + i, this.c + j))); }
-    setValues(v) { v.forEach((l, i) => l.forEach((x, j) => this.aba.def(this.r + i, this.c + j, x))); return this; }
-    setValue(x) { this.aba.def(this.r, this.c, x); return this; }
-    setNumberFormat() { return this; } setFontWeight() { return this; } setFontFamily() { return this; } setBackground() { return this; } setFontColor() { return this; } setDataValidation() { return this; }
-    setRichTextValue(v) { this.aba.def(this.r, this.c, v); return this; }
-    createTextFinder(t) { const self = this; return { matchEntireCell() { return this; }, findNext() { return self.getValues().flat().some((x) => String(x) === t) ? {} : null; } }; }
-  }
-  class Aba {
-    constructor(nome) { this.nome = nome; this.dados = []; }
-    celula(r, c) { return (this.dados[r - 1] || [])[c - 1] ?? ''; }
-    def(r, c, x) { (this.dados[r - 1] ||= [])[c - 1] = x; }
-    getLastRow() { return this.dados.length; }
-    getRange(a, b, c, d) { if (typeof a === 'string') return new Faixa(this, 1, 1); return new Faixa(this, a, b, c, d); }
-    appendRow(l) { this.dados.push([...l]); }
-    deleteRow(n) { this.dados.splice(n - 1, 1); }
-    setRowHeight() {} setFrozenRows() {} setColumnWidth() {} getColumnWidth() { return 110; } hideColumns() {}
-  }
-  const ss = { getSheetByName: (n) => abas.get(n) || null, insertSheet: (n) => { const a = new Aba(n); abas.set(n, a); return a; },
-    setSpreadsheetTimeZone() {}, setSpreadsheetLocale() {}, getSheets: () => [...abas.values()], deleteSheet() {} };
-  const pasta = (nome) => ({ nome, getId: () => 'pasta1', getFoldersByName: () => ({ hasNext: () => false }), createFolder: (n) => pasta(n),
-    searchFiles: (q) => { const id = q.match(/"(.+)"/)[1]; const f = arquivos.filter((a) => a.nome.includes(id)); return { hasNext: () => f.length > 0, next: () => f[0] }; },
-    createFile: (blob) => { const a = { nome: blob.nome, bytes: blob.bytes, getUrl: () => 'https://drive/' + blob.nome }; arquivos.push(a); return a; } });
-  const g = {
-    console,
-    SpreadsheetApp: {
-      getActiveSpreadsheet: () => ss, flush() {},
-      newCellImage: () => ({ setSourceUrl() { return this; }, setAltTextTitle() { return this; }, build: () => ({ imagem: true }) }),
-      newRichTextValue: () => ({ t: '', setText(t) { this.t = t; return this; }, setLinkUrl(u) { this.u = u; return this; }, build() { return { texto: this.t, link: this.u }; } }),
-      newDataValidation: () => ({ requireValueInList() { return this; }, setAllowInvalid() { return this; }, build() { return {}; } }),
-    },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v), deleteProperty: (k) => props.delete(k), getProperties: () => Object.fromEntries(props) }) },
-    CacheService: { getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v), remove: (k) => cache.delete(k) }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    Utilities: {
-      DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
-      computeDigest: (_, s) => [...crypto.createHash('sha256').update(s, 'utf8').digest()].map((b) => (b > 127 ? b - 256 : b)),
-      getUuid: () => crypto.randomUUID(),
-      base64Decode: (s) => [...Buffer.from(s, 'base64')],
-      newBlob: (bytes, tipo, nome) => ({ bytes, tipo, nome }),
-      formatDate: (d, _f, fmt) => fmt.replace('yyyy', d.getFullYear()).replace('MM', String(d.getMonth() + 1).padStart(2, '0')).replace('dd', String(d.getDate()).padStart(2, '0')).replace('HH', '10').replace('mm', '00'),
-    },
-    DriveApp: { getFolderById: () => pasta('raiz'), createFolder: (n) => pasta(n) },
-    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ texto: t, setMimeType() { return this; } }) },
-  };
-  vm.createContext(g);
-  vm.runInContext(fs.readFileSync(new URL('../apps-script/Codigo.gs', import.meta.url), 'utf8'), g);
-  // prepara as abas sem a parte de menu (que precisa da tela do Google)
-  g.prepararAba_(g.ABA_LAVAGENS, g.CAB_LAVAGENS);
-  const tipos = g.prepararAba_(g.ABA_TIPOS, g.CAB_TIPOS);
-  g.TIPOS_EXEMPLO.forEach((t) => tipos.appendRow([t, 'SIM']));
-  const func = g.prepararAba_(g.ABA_FUNC, g.CAB_FUNC);
-  const sal = 'sal-teste';
-  func.appendRow(['Carlos', 'SIM', g.PIN_ESCONDIDO, new Date(), g.hash_(sal + ':1234'), sal]);
-  func.appendRow(['Bia', 'NÃO', g.PIN_ESCONDIDO, new Date(), g.hash_(sal + ':1111'), sal]);
-  const post = (corpo) => JSON.parse(g.doPost({ postData: { contents: JSON.stringify(corpo) } }).texto);
-  return { g, post, abas, arquivos, props, func };
-}
+import { ambiente } from './imitacao-google.mjs';
 
 const FOTO = Buffer.from('foto-jpeg-de-teste').toString('base64');
 const reg = (x = {}) => ({ id: crypto.randomUUID(), placa: 'ABC1D23', placaLida: 'ABC1D23', corrigida: false,
@@ -193,4 +127,49 @@ test('sessão deslizante: usar o app renova a validade para 30 dias', () => {
   // Vencida (30 dias sem uso) não volta.
   const v = JSON.parse(props.get(chave)); v.exp = Date.now() - 1000; props.set(chave, JSON.stringify(v));
   assert.equal(post({ acao: 'registrar', token, registro: reg() }).erro, 'sessao');
+});
+
+test('planilha ocupada: responde "ocupado" sem gravar (o app tenta de novo)', () => {
+  const { post, abas, g } = ambiente({ travaLivre: false });
+  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
+  assert.equal(post({ acao: 'registrar', token, registro: reg() }).erro, 'ocupado');
+  assert.equal(abas.get('Lavagens').getLastRow(), 1);
+});
+
+test('apaga as 13 colunas vazias da aba Lavagens (cabe o dobro de lavagens)', () => {
+  const { post, abas } = ambiente();
+  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
+  post({ acao: 'registrar', token, registro: reg() });
+  assert.equal(abas.get('Lavagens').getMaxColumns(), 13);
+});
+
+test('lavagem no nome de outro funcionário aparece com quem enviou de verdade', () => {
+  const { post, abas, func, g } = ambiente();
+  func.appendRow(['Ana', 'SIM', g.PIN_ESCONDIDO, new Date(), g.hash_('s:1111'), 's']);
+  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
+  post({ acao: 'registrar', token, registro: reg({ funcionario: 'Ana' }) });
+  post({ acao: 'registrar', token, registro: reg({ funcionario: 'Inventado' }) });
+  post({ acao: 'registrar', token, registro: reg({ funcionario: '<script>alert(1)</script>' }) });
+  const d = abas.get('Lavagens').dados;
+  assert.equal(d[1][6], 'Ana (enviado por Carlos)');
+  assert.equal(d[2][6], 'Carlos');
+  assert.equal(d[3][6], 'Carlos');
+});
+
+test('dados maliciosos: script, fórmula, texto gigante e tipos errados não quebram nada', () => {
+  const { post, abas } = ambiente();
+  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
+  const r1 = post({ acao: 'registrar', token, registro: reg({ obs: '=IMPORTXML("http://mal")' + 'x'.repeat(5000), lavagens: ['<img src=x onerror=alert(1)>'] }) });
+  assert.equal(r1.ok, true);
+  const linha = abas.get('Lavagens').dados[1];
+  assert.ok(String(linha[7]).length <= 302 && !String(linha[7]).startsWith('='), 'obs cortada e sem fórmula');
+  for (const ruim of [null, 5, 'texto', [], { id: 'x' }, reg({ placa: '' }), reg({ lavagens: 'Lavagem' }), reg({ foto: 'não é base64!' }),
+    reg({ criadoEm: '2020-01-01' }), reg({ criadoEm: '3000-01-01' }), reg({ id: '../../etc' })]) {
+    const r = post({ acao: 'registrar', token, registro: ruim });
+    assert.equal(r.ok, false, JSON.stringify(ruim).slice(0, 60));
+  }
+  assert.equal(post({ acao: 'registrar', token: { $ne: null }, registro: reg() }).erro, 'sessao');
+  assert.equal(post({ acao: 'entrar', nome: 'Carlos', pin: { length: 4 } }).ok, false);
+  assert.equal(post({ acao: '__proto__' }).erro, 'acao_invalida');
+  assert.equal(abas.get('Lavagens').getLastRow(), 2);
 });

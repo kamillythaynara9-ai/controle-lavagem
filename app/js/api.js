@@ -49,7 +49,7 @@ export async function chamar(acao, dados = {}, { tempo = 60000 } = {}) {
   let json;
   try { json = await resp.json(); } catch { throw new ErroRede('Resposta inesperada da planilha'); }
   if (!json.ok) {
-    if (json.erro === 'falha_servidor') throw new ErroRede(json.mensagem);
+    if (json.erro === 'falha_servidor' || json.erro === 'ocupado') throw new ErroRede(json.mensagem); // tenta de novo depois
     throw new ErroServidor(json.erro, json.mensagem);
   }
   return json;

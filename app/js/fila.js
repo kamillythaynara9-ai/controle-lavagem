@@ -80,9 +80,13 @@ export function listar() {
     .then((l) => l.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)));
 }
 
-export async function contarPendentes() {
-  const todos = await listar();
-  return todos.filter((r) => r.status !== 'enviado').length;
+/** Conta pelo índice de status, sem carregar as fotos (rápido mesmo com milhares guardados). */
+export function contarPendentes() {
+  return transacao('readonly', async (loja) => {
+    const i = loja.index('status');
+    const [p, e] = await Promise.all([pedir(i.count('pendente')), pedir(i.count('erro'))]);
+    return p + e;
+  });
 }
 
 /** Só registros que ainda não foram para a planilha podem ser excluídos do celular. */

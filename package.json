@@ -8,7 +8,9 @@
     "test": "node --test tests/placa.test.mjs tests/apps-script.test.mjs",
     "test:e2e": "node tests/e2e.mjs tudo",
     "servidor": "node tests/servidor-teste.mjs",
-    "atualizar-leitor": "node tests/copiar-leitor.mjs"
+    "atualizar-leitor": "node tests/copiar-leitor.mjs",
+    "test:carga": "node tests/carga.mjs 24 40",
+    "test:fila-grande": "node tests/fila-grande.mjs 2000"
   },
   "devDependencies": {
     "tesseract.js": "7.0.0"

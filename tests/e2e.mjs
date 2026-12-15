@@ -188,6 +188,28 @@ try {
     ok('PIN não fica guardado no celular', !/123456|12345/.test(salvoNoCelular));
     await c2.close();
 
+    // 10b) memória do celular cheia: a lavagem não se perde (fica com a foto pequena)
+    {
+      const antes = estado.linhas.length;
+      await page.evaluate(() => {
+        const original = IDBObjectStore.prototype.add;
+        IDBObjectStore.prototype.add = function (v, ...r) {
+          if (v && v.foto && v.mini && v.foto !== v.mini) throw new DOMException('cheio', 'QuotaExceededError');
+          return original.call(this, v, ...r);
+        };
+      });
+      await page.evaluate(() => { window.__avisos = []; new MutationObserver(() => window.__avisos.push(document.getElementById('toast').textContent))
+        .observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true }); });
+      await registrar(page, 'tests/fotos/07_MKL5509.jpg', 'Lavagem de motor', 'MKL5509');
+      await page.waitForFunction(() => window.__avisos.some((t) => t.includes('memória')), null, { timeout: 10000 }).catch(() => {});
+      const aviso = (await page.evaluate(() => window.__avisos)).find((t) => t.includes('memória')) || '';
+      await page.waitForFunction((a) => fetch('/estado').then((r) => r.json()).then((l) => l.length > a), antes, { timeout: 30000, polling: 1000 }).catch(() => {});
+      const linhas = await (await fetch('http://localhost:8787/estado')).json();
+      const ultima = linhas[linhas.length - 1] || {};
+      ok('memória cheia: salva com a foto pequena e avisa', linhas.length === antes + 1 && ultima.placa === 'MKL5509' && /memória/.test(aviso),
+        `${aviso} · linhas ${antes}→${linhas.length}`);
+    }
+
     // 10) conta continua conectada ao fechar e abrir o app de novo
     const p3 = await ctx.newPage();
     await page.close();

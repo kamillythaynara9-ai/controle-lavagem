@@ -1,6 +1,6 @@
 // Service worker: guarda o app no celular para abrir e funcionar sem internet.
 // Ao publicar uma versão nova, troque o número da VERSAO (ver docs/MANUTENCAO.md).
-const VERSAO = 'v1.2.1';
+const VERSAO = 'v1.3.0';
 const CACHE_APP = `app-${VERSAO}`;
 const CACHE_LEITOR = 'leitor-placa-v7'; // arquivos grandes do leitor; só muda se o Tesseract mudar
 
@@ -63,7 +63,10 @@ async function primeiroRede(req) {
 // Quando a internet volta, o Android acorda este código mesmo com o app fechado
 // e ele manda a fila. Mesmo contrato e mesmo ID: a planilha nunca duplica.
 self.addEventListener('sync', (e) => {
-  if (e.tag === 'enviar-lavagens') e.waitUntil(enviarDoFundo());
+  // Mesma trava do app aberto: o app e o fundo nunca mandam a fila ao mesmo tempo.
+  if (e.tag === 'enviar-lavagens') {
+    e.waitUntil(self.navigator.locks ? self.navigator.locks.request('envio-lavagens', enviarDoFundo) : enviarDoFundo());
+  }
 });
 
 function abrirBanco() {

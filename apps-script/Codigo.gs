@@ -63,9 +63,15 @@ function doPost(e) {
 // ---------------------------------------------------------------- ações
 
 function acaoFuncionarios_() {
+  // A lista fica guardada 1 minuto (abre a tela de entrar mais rápido e aguenta
+  // muitos celulares ao mesmo tempo). Mexeu na aba Funcionários, ela é refeita.
+  var cache = CacheService.getScriptCache();
+  var guardada = cache.get('lista_funcionarios');
+  if (guardada) return { ok: true, funcionarios: JSON.parse(guardada) };
   protegerPinsNovos_();
   var nomes = lerFuncionarios_().filter(function (f) { return f.ativo && f.hash; })
     .map(function (f) { return f.nome; }).sort();
+  cache.put('lista_funcionarios', JSON.stringify(nomes), 60);
   return { ok: true, funcionarios: nomes };
 }
 
@@ -117,18 +123,31 @@ function acaoRegistrar_(corpo) {
   if (r.erro) return erro_('dados_invalidos', r.erro);
   r = r.registro;
 
-  // Quem lavou é o funcionário que estava no aparelho na hora do registro.
-  // Se esse nome não existir na planilha, fica o nome de quem enviou.
+  // Quem lavou é quem estava conectado no celular na hora do registro. Se a lavagem
+  // foi enviada depois por OUTRA pessoa (ex.: ficou na fila e outro entrou no
+  // celular), a planilha mostra os dois nomes, para ninguém lançar lavagem no
+  // nome de outro sem aparecer. Nome que não existe na planilha vira quem enviou.
   var func = encontrarFuncionario_(r.funcionario);
-  var nomeFunc = func ? func.nome : sessao.nome;
+  var nomeFunc = !func ? sessao.nome
+    : func.nome === sessao.nome ? func.nome
+    : func.nome + ' (enviado por ' + sessao.nome + ')';
+
+  var aba = aba_(ABA_LAVAGENS);
+  // Já chegou antes (reenvio)? Responde na hora, sem esperar a fila de gravação.
+  if (idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
+  // A foto vai para o Drive ANTES da trava: é a parte demorada (1 a 3 s) e assim
+  // vários celulares não ficam esperando um ao outro. Se a mesma lavagem chegar
+  // duas vezes ao mesmo tempo, salvarFoto_ reaproveita o arquivo pelo ID.
+  var arquivo = salvarFoto_(r);
 
   var trava = LockService.getScriptLock();
-  trava.waitLock(30000);
+  if (!trava.tryLock(25000)) {
+    return erro_('ocupado', 'A planilha está recebendo muitas lavagens agora. O app tenta de novo sozinho.');
+  }
   try {
-    var aba = aba_(ABA_LAVAGENS);
+    garantirColunas_(aba);
     if (idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
 
-    var arquivo = salvarFoto_(r);
     var quando = new Date(r.criadoEm);
     var linha = [
       '', r.placa, r.padrao, quando, quando, texto_(r.lavagens.join(' + ')), texto_(nomeFunc),
@@ -390,7 +409,10 @@ function protegerPins() {
 
 function onEdit(e) {
   try {
-    if (e && e.range && e.range.getSheet().getName() === ABA_FUNC) protegerPinsNovos_();
+    if (e && e.range && e.range.getSheet().getName() === ABA_FUNC) {
+      protegerPinsNovos_();
+      CacheService.getScriptCache().remove('lista_funcionarios');
+    }
   } catch (err) {
     console.error('Falha ao proteger PIN: ' + err.message);
   }
@@ -460,6 +482,25 @@ function prepararAba_(nome, cabecalho) {
   aba.getRange(1, 1, 1, cabecalho.length).setFontWeight('bold').setBackground('#0b5d7a').setFontColor('#ffffff');
   aba.setFrozenRows(1);
   return aba;
+}
+
+/**
+ * A Planilha Google aguenta até 10 milhões de células no arquivo inteiro,
+ * contando as colunas vazias. A aba nova vem com 26 colunas e só usamos 13:
+ * apagar as 13 vazias dobra quantas lavagens cabem (de ~380 mil para ~760 mil).
+ * Só apaga se estiverem vazias de verdade, e faz isso uma vez só.
+ */
+function garantirColunas_(aba) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('COLUNAS_OK')) return;
+  var max = aba.getMaxColumns(), usadas = CAB_LAVAGENS.length;
+  if (max > usadas) {
+    var extras = aba.getRange(1, usadas + 1, Math.max(aba.getLastRow(), 1), max - usadas).getValues();
+    var vazias = extras.every(function (l) { return l.every(function (c) { return c === '' || c === null; }); });
+    if (!vazias) return; // tem algo escrito lá: não mexe
+    aba.deleteColumns(usadas + 1, max - usadas);
+  }
+  props.setProperty('COLUNAS_OK', '1');
 }
 
 function aba_(nome) {
