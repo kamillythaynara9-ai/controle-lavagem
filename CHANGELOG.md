@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.0.1 (15/12/2026)
+- Cadastro de funcionário pelo celular: PIN digitado na coluna C da aba Funcionários é protegido sozinho.
+- "Preparar a planilha" também funciona executado pelo editor do Apps Script (sem o menu).
+
 ## 1.0.0 (15/12/2026)
 - Primeira versão: login por nome + PIN, foto da placa com moldura, leitura automática (Tesseract no celular),
   correção manual, data e hora automáticas, tipos de lavagem vindos da planilha, observação,

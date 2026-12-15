@@ -14,6 +14,7 @@ Leva uns 15 minutos. Nada aqui custa dinheiro.
 ## Parte 2. Preparar e cadastrar os funcionários
 
 1. Menu **Lava-rápido > 1. Preparar a planilha**.
+   *Pelo celular (sem o menu):* no Apps Script, salve, escolha **configurar** na lista de funções ao lado de "Depuração" e toque em **Executar**.
 2. O Google pede autorização. Escolha a sua conta. Vai aparecer "O Google não verificou este app":
    clique em **Avançado** e depois em **Acessar Controle de Lavagem (não seguro)** e em **Permitir**.
    *Por que aparece isso:* o código é seu, só não passou pela revisão do Google (isso é para apps vendidos a muita gente).
@@ -22,8 +23,12 @@ Leva uns 15 minutos. Nada aqui custa dinheiro.
    **Controle de Lavagem · Fotos das placas** no seu Drive.
 4. Na aba **Tipos de lavagem**, troque os exemplos pelas lavagens de verdade (uma por linha).
    Para tirar uma lavagem do app sem apagar, mude a coluna **Ativo** para NÃO.
-5. Menu **Lava-rápido > Adicionar funcionário**: digite o nome e um PIN de 4 a 6 números para cada lavador.
+5. Cadastre os lavadores (um destes jeitos):
+   - **Pelo celular ou computador, direto na aba Funcionários:** escreva o Nome, SIM e o PIN (4 a 6 números) na coluna C.
+     Em segundos o PIN some e aparece "•••• protegido". Pronto.
+   - **Pelo menu** (só no computador): **Lava-rápido > Adicionar funcionário**.
    Passe o PIN para ele em particular. O PIN fica guardado protegido (ninguém consegue ler, nem você).
+   Esqueceu o PIN de alguém? Escreva um PIN novo na coluna C da linha dele.
 
 ## Parte 3. Publicar o receptor e ligar o app
 

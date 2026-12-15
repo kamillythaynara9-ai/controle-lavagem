@@ -13,6 +13,7 @@ function ambiente() {
   const cache = new Map();
   class Faixa {
     constructor(aba, r, c, nr = 1, nc = 1) { Object.assign(this, { aba, r, c, nr, nc }); }
+    getDisplayValues() { return this.getValues().map((l) => l.map((x) => String(x))); }
     getValues() { return Array.from({ length: this.nr }, (_, i) => Array.from({ length: this.nc }, (_, j) => this.aba.celula(this.r + i, this.c + j))); }
     setValues(v) { v.forEach((l, i) => l.forEach((x, j) => this.aba.def(this.r + i, this.c + j, x))); return this; }
     setValue(x) { this.aba.def(this.r, this.c, x); return this; }
@@ -65,8 +66,8 @@ function ambiente() {
   g.TIPOS_EXEMPLO.forEach((t) => tipos.appendRow([t, 'SIM']));
   const func = g.prepararAba_(g.ABA_FUNC, g.CAB_FUNC);
   const sal = 'sal-teste';
-  func.appendRow(['Carlos', 'SIM', new Date(), g.hash_(sal + ':1234'), sal]);
-  func.appendRow(['Bia', 'NÃO', new Date(), g.hash_(sal + ':1111'), sal]);
+  func.appendRow(['Carlos', 'SIM', g.PIN_ESCONDIDO, new Date(), g.hash_(sal + ':1234'), sal]);
+  func.appendRow(['Bia', 'NÃO', g.PIN_ESCONDIDO, new Date(), g.hash_(sal + ':1111'), sal]);
   const post = (corpo) => JSON.parse(g.doPost({ postData: { contents: JSON.stringify(corpo) } }).texto);
   return { g, post, abas, arquivos, props, func };
 }
@@ -159,6 +160,18 @@ test('config devolve só lavagens ativas', () => {
   abas.get('Tipos de lavagem').dados[1][1] = 'NÃO';
   const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
   assert.deepEqual(post({ acao: 'config', token }).tipos, ['Lavagem completa', 'Lavagem com cera', 'Higienização interna', 'Lavagem de motor']);
+});
+
+test('PIN digitado na planilha (pelo celular) vira hash e some', () => {
+  const { post, func, g } = ambiente();
+  func.appendRow(['Duda', '', '4321', '', '', '']);
+  func.appendRow(['Edu', 'SIM', '12ab', '', '', '']);
+  assert.deepEqual(post({ acao: 'funcionarios' }).funcionarios.sort(), ['Carlos', 'Duda']);
+  const duda = func.dados[3];
+  assert.equal(duda[2], g.PIN_ESCONDIDO); assert.equal(duda[1], 'SIM'); assert.ok(duda[4].length === 64);
+  assert.ok(!JSON.stringify(func.dados).includes('4321'));
+  assert.equal(func.dados[4][2], 'PIN inválido: use 4 a 6 números');
+  assert.equal(post({ acao: 'entrar', nome: 'Duda', pin: '4321' }).ok, true);
 });
 
 test('erro inesperado não vaza detalhes', () => {

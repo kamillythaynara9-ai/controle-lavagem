@@ -24,7 +24,8 @@ var CAB_LAVAGENS = ['Foto da placa', 'Placa', 'Padrão', 'Data', 'Hora', 'Lavage
 var COL = { FOTO: 1, PLACA: 2, PADRAO: 3, DATA: 4, HORA: 5, LAVAGEM: 6, FUNC: 7, OBS: 8,
   LIDA: 9, CORRIGIDA: 10, ARQUIVO: 11, RECEBIDO: 12, ID: 13 };
 
-var CAB_FUNC = ['Nome', 'Ativo', 'Criado em', 'PIN protegido (não mexer)', 'Sal (não mexer)'];
+var CAB_FUNC = ['Nome', 'Ativo', 'PIN (digite aqui: ele se esconde sozinho)', 'Criado em', 'PIN protegido (não mexer)', 'Sal (não mexer)'];
+var PIN_ESCONDIDO = '•••• protegido';
 var CAB_TIPOS = ['Lavagem', 'Ativo'];
 var TIPOS_EXEMPLO = ['Lavagem simples', 'Lavagem completa', 'Lavagem com cera',
   'Higienização interna', 'Lavagem de motor'];
@@ -62,7 +63,8 @@ function doPost(e) {
 // ---------------------------------------------------------------- ações
 
 function acaoFuncionarios_() {
-  var nomes = lerFuncionarios_().filter(function (f) { return f.ativo; })
+  protegerPinsNovos_();
+  var nomes = lerFuncionarios_().filter(function (f) { return f.ativo && f.hash; })
     .map(function (f) { return f.nome; }).sort();
   return { ok: true, funcionarios: nomes };
 }
@@ -72,6 +74,7 @@ function acaoEntrar_(corpo) {
   var pin = String(corpo.pin || '');
   if (!nome || !/^\d{4,6}$/.test(pin)) return erro_('dados_invalidos', 'Escolha seu nome e digite o PIN (4 a 6 números).');
 
+  protegerPinsNovos_();
   var cache = CacheService.getScriptCache();
   var chave = 'tent_' + hash_(nome.toLowerCase()).slice(0, 40);
   var tentativas = Number(cache.get(chave) || 0);
@@ -224,8 +227,8 @@ function encerrarSessoesDe_(nome) {
 function lerFuncionarios_() {
   var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_FUNC);
   if (!aba || aba.getLastRow() < 2) return [];
-  return aba.getRange(2, 1, aba.getLastRow() - 1, 5).getValues().map(function (l, i) {
-    return { linha: i + 2, nome: String(l[0]).trim(), ativo: sim_(l[1]), hash: String(l[3]), sal: String(l[4]) };
+  return aba.getRange(2, 1, aba.getLastRow() - 1, 6).getValues().map(function (l, i) {
+    return { linha: i + 2, nome: String(l[0]).trim(), ativo: sim_(l[1]), hash: String(l[4]), sal: String(l[5]) };
   }).filter(function (f) { return f.nome; });
 }
 
@@ -328,15 +331,65 @@ function configurar() {
 
   var func = prepararAba_(ABA_FUNC, CAB_FUNC);
   func.setColumnWidth(1, 220);
+  func.setColumnWidth(3, 260);
   regraSimNao_(func.getRange('B2:B'));
-  func.hideColumns(4, 2);
+  func.getRange('C2:C').setNumberFormat('@'); // texto: não perde o zero do começo do PIN
+  func.hideColumns(5, 2);
 
   var padrao = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
   if (padrao && padrao.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(padrao);
 
   pastaDasFotos_(new Date());
-  SpreadsheetApp.getUi().alert('Planilha pronta.\n\nAgora: menu Lava-rápido > Adicionar funcionário, ' +
-    'e troque os exemplos da aba "Tipos de lavagem" pelas lavagens de verdade.');
+  avisar_('Planilha pronta.\n\nAgora, na aba "Funcionários", escreva o nome, SIM e o PIN de cada lavador ' +
+    '(o PIN se esconde sozinho). E troque os exemplos da aba "Tipos de lavagem" pelas lavagens de verdade.');
+}
+
+/**
+ * Cadastro pelo celular: na aba Funcionários a dona escreve o PIN na coluna C.
+ * Aqui ele vira hash (colunas escondidas) e a coluna C fica só com "•••• protegido".
+ * Roda sozinho ao editar a planilha, ao entrar no app e pode ser executado no editor.
+ */
+function protegerPinsNovos_() {
+  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_FUNC);
+  if (!aba || aba.getLastRow() < 2) return 0;
+  var n = aba.getLastRow() - 1;
+  var faixa = aba.getRange(2, 1, n, 6);
+  var valores = faixa.getValues();
+  var exibidos = aba.getRange(2, 3, n, 1).getDisplayValues();
+  var mudou = 0;
+  for (var i = 0; i < n; i++) {
+    var pin = String(exibidos[i][0]).trim();
+    if (!pin || pin === PIN_ESCONDIDO) continue;
+    if (!String(valores[i][0]).trim()) continue;
+    if (!/^\d{4,6}$/.test(pin)) { valores[i][2] = 'PIN inválido: use 4 a 6 números'; mudou++; continue; }
+    var sal = Utilities.getUuid();
+    valores[i][2] = PIN_ESCONDIDO;
+    valores[i][4] = hash_(sal + ':' + pin);
+    valores[i][5] = sal;
+    if (!String(valores[i][1]).trim()) valores[i][1] = 'SIM';
+    if (!valores[i][3]) valores[i][3] = new Date();
+    encerrarSessoesDe_(String(valores[i][0]).trim()); // PIN novo: quem estava conectado entra de novo
+    mudou++;
+  }
+  if (mudou) faixa.setValues(valores);
+  return mudou;
+}
+
+function protegerPins() {
+  var n = protegerPinsNovos_();
+  avisar_(n ? n + ' PIN(s) protegido(s).' : 'Nenhum PIN novo para proteger.');
+}
+
+function onEdit(e) {
+  try {
+    if (e && e.range && e.range.getSheet().getName() === ABA_FUNC) protegerPinsNovos_();
+  } catch (err) {
+    console.error('Falha ao proteger PIN: ' + err.message);
+  }
+}
+
+function avisar_(msg) {
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { console.log(msg); } // no editor não há tela para o alerta
 }
 
 function adicionarFuncionario() {
@@ -348,7 +401,7 @@ function adicionarFuncionario() {
   var pin = pedirPin_('PIN de ' + nome + ' (4 a 6 números). Passe para ele em particular:');
   if (!pin) return;
   var sal = Utilities.getUuid();
-  aba_(ABA_FUNC).appendRow([texto_(nome), 'SIM', new Date(), hash_(sal + ':' + pin), sal]);
+  aba_(ABA_FUNC).appendRow([texto_(nome), 'SIM', PIN_ESCONDIDO, new Date(), hash_(sal + ':' + pin), sal]);
   ui.alert(nome + ' foi adicionado. Ele já pode entrar no app.');
 }
 
@@ -359,7 +412,7 @@ function trocarPin() {
   var pin = pedirPin_('Novo PIN de ' + func.nome + ' (4 a 6 números):');
   if (!pin) return;
   var sal = Utilities.getUuid();
-  aba_(ABA_FUNC).getRange(func.linha, 4, 1, 2).setValues([[hash_(sal + ':' + pin), sal]]);
+  aba_(ABA_FUNC).getRange(func.linha, 5, 1, 2).setValues([[hash_(sal + ':' + pin), sal]]);
   encerrarSessoesDe_(func.nome);
   ui.alert('PIN trocado. ' + func.nome + ' precisa entrar de novo no app com o PIN novo.');
 }
