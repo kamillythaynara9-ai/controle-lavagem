@@ -2,8 +2,9 @@
  * Controle de Lavagem: receptor da planilha (Google Apps Script).
  *
  * Este código fica DENTRO da Planilha Google (Extensões > Apps Script).
- * Ele recebe cada lavagem enviada pelo aplicativo, guarda a foto da placa
- * no Google Drive e escreve uma linha na aba "Lavagens".
+ * Ele recebe cada lavagem enviada pelo aplicativo e escreve uma linha na aba
+ * "Lavagens", com a foto pequena da placa DENTRO da célula.
+ * Nenhuma foto vai para o Google Drive (pedido da dona, 15/12/2026).
  *
  * Segurança (resumo; detalhes em docs/SEGURANCA.md):
  * - Cada funcionário entra com nome + PIN. O PIN nunca fica guardado como
@@ -135,11 +136,6 @@ function acaoRegistrar_(corpo) {
   var aba = aba_(ABA_LAVAGENS);
   // Já chegou antes (reenvio)? Responde na hora, sem esperar a fila de gravação.
   if (idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
-  // A foto vai para o Drive ANTES da trava: é a parte demorada (1 a 3 s) e assim
-  // vários celulares não ficam esperando um ao outro. Se a mesma lavagem chegar
-  // duas vezes ao mesmo tempo, salvarFoto_ reaproveita o arquivo pelo ID.
-  var arquivo = salvarFoto_(r);
-
   var trava = LockService.getScriptLock();
   if (!trava.tryLock(25000)) {
     return erro_('ocupado', 'A planilha está recebendo muitas lavagens agora. O app tenta de novo sozinho.');
@@ -158,8 +154,6 @@ function acaoRegistrar_(corpo) {
     aba.getRange(n, COL.DATA).setNumberFormat('dd/MM/yyyy');
     aba.getRange(n, COL.HORA).setNumberFormat('HH:mm');
     aba.getRange(n, COL.RECEBIDO).setNumberFormat('dd/MM/yyyy HH:mm:ss');
-    aba.getRange(n, COL.ARQUIVO).setRichTextValue(
-      SpreadsheetApp.newRichTextValue().setText('Abrir foto').setLinkUrl(arquivo.getUrl()).build());
     colocarMiniatura_(aba, n, r);
     SpreadsheetApp.flush();
     return { ok: true, id: r.id };
@@ -192,10 +186,15 @@ function validarRegistro_(x) {
     .filter(function (l) { return l; });
   if (!lavagens.length || lavagens.length > 10) return { erro: 'Escolha a lavagem.' };
 
+  // Só a foto pequena é usada (vai dentro da célula). A foto grande, se o app
+  // ainda mandar, é ignorada: nada é guardado no Drive.
+  var ehBase64 = function (t) { return /^[A-Za-z0-9+/=]+$/.test(t); };
   var foto = String(x.foto || '');
   var mini = String(x.mini || '');
-  if (!/^[A-Za-z0-9+/=]+$/.test(foto) || foto.length * 0.75 > MAX_FOTO_BYTES) return { erro: 'Foto inválida ou grande demais.' };
-  if (mini && (!/^[A-Za-z0-9+/=]+$/.test(mini) || mini.length * 0.75 > MAX_MINI_BYTES)) mini = '';
+  if (foto && (!ehBase64(foto) || foto.length * 0.75 > MAX_FOTO_BYTES)) return { erro: 'Foto inválida ou grande demais.' };
+  if (mini && (!ehBase64(mini) || mini.length * 0.75 > MAX_MINI_BYTES)) mini = '';
+  // Sem miniatura mas com uma foto já pequena (celular sem espaço): usa ela.
+  if (!mini && foto && foto.length * 0.75 <= MAX_MINI_BYTES) mini = foto;
 
   return { registro: {
     id: id.toLowerCase(), placa: placa, padrao: padrao, criadoEm: criado.toISOString(),
@@ -204,7 +203,7 @@ function validarRegistro_(x) {
     placaLida: String(x.placaLida || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10),
     corrigida: !!x.corrigida,
     funcionario: String(x.funcionario || '').trim().slice(0, 60),
-    foto: foto, mini: mini
+    mini: mini
   } };
 }
 
@@ -274,36 +273,12 @@ function lerTipos_(soAtivos) {
     .map(function (l) { return String(l[0]).trim().slice(0, 60); });
 }
 
-// ---------------------------------------------------------------- planilha e Drive
+// ---------------------------------------------------------------- planilha
 
 function idJaExiste_(aba, id) {
   if (aba.getLastRow() < 2) return false;
   return !!aba.getRange(2, COL.ID, aba.getLastRow() - 1, 1)
     .createTextFinder(id).matchEntireCell(true).findNext();
-}
-
-function pastaDasFotos_(quando) {
-  var props = PropertiesService.getScriptProperties();
-  var raiz;
-  try { raiz = DriveApp.getFolderById(props.getProperty('PASTA_FOTOS')); }
-  catch (e) {
-    raiz = DriveApp.createFolder('Controle de Lavagem · Fotos das placas');
-    props.setProperty('PASTA_FOTOS', raiz.getId());
-  }
-  var mes = Utilities.formatDate(quando, FUSO, 'yyyy-MM');
-  var sub = raiz.getFoldersByName(mes);
-  return sub.hasNext() ? sub.next() : raiz.createFolder(mes);
-}
-
-function salvarFoto_(r) {
-  var quando = new Date(r.criadoEm);
-  var pasta = pastaDasFotos_(quando);
-  // Se o envio anterior caiu depois de salvar a foto, reaproveita a mesma foto.
-  var jaTem = pasta.searchFiles('title contains "' + r.id + '"');
-  if (jaTem.hasNext()) return jaTem.next();
-  var nome = r.placa + '_' + Utilities.formatDate(quando, FUSO, 'yyyy-MM-dd_HH-mm') + '_' + r.id + '.jpg';
-  var blob = Utilities.newBlob(Utilities.base64Decode(r.foto), 'image/jpeg', nome);
-  return pasta.createFile(blob); // fica privado: só a dona da planilha abre
 }
 
 function colocarMiniatura_(aba, n, r) {
@@ -321,7 +296,7 @@ function colocarMiniatura_(aba, n, r) {
       console.warn('Miniatura não entrou na célula: ' + e.message);
     }
   }
-  celula.setValue('(ver "Abrir foto")');
+  celula.setValue('(sem foto)');
 }
 
 // ---------------------------------------------------------------- menu da planilha
@@ -366,7 +341,6 @@ function configurar() {
   var padrao = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
   if (padrao && padrao.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(padrao);
 
-  pastaDasFotos_(new Date());
   avisar_('Planilha pronta.\n\nAgora, na aba "Funcionários", escreva o nome, SIM e o PIN de cada lavador ' +
     '(o PIN se esconde sozinho). E troque os exemplos da aba "Tipos de lavagem" pelas lavagens de verdade.');
 }
