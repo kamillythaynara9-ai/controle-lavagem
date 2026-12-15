@@ -1,0 +1,453 @@
+/**
+ * Controle de Lavagem: receptor da planilha (Google Apps Script).
+ *
+ * Este código fica DENTRO da Planilha Google (Extensões > Apps Script).
+ * Ele recebe cada lavagem enviada pelo aplicativo, guarda a foto da placa
+ * no Google Drive e escreve uma linha na aba "Lavagens".
+ *
+ * Segurança (resumo; detalhes em docs/SEGURANCA.md):
+ * - Cada funcionário entra com nome + PIN. O PIN nunca fica guardado como
+ *   está: guardamos só um "hash" (uma impressão digital que não volta a ser o PIN).
+ * - Depois de 5 PINs errados, o nome fica bloqueado por 15 minutos.
+ * - Toda lavagem enviada precisa de uma sessão válida, conferida AQUI no servidor.
+ * - Cada lavagem tem um ID único: se chegar duas vezes (internet ruim), só entra uma.
+ * - Textos que começam com = + - @ são gravados como texto (não viram fórmula).
+ */
+
+var ABA_LAVAGENS = 'Lavagens';
+var ABA_TIPOS = 'Tipos de lavagem';
+var ABA_FUNC = 'Funcionários';
+var FUSO = 'America/Sao_Paulo';
+
+var CAB_LAVAGENS = ['Foto da placa', 'Placa', 'Padrão', 'Data', 'Hora', 'Lavagem', 'Funcionário',
+  'Observação', 'Placa lida pelo app', 'Corrigida à mão?', 'Foto (arquivo)', 'Recebido em', 'ID'];
+var COL = { FOTO: 1, PLACA: 2, PADRAO: 3, DATA: 4, HORA: 5, LAVAGEM: 6, FUNC: 7, OBS: 8,
+  LIDA: 9, CORRIGIDA: 10, ARQUIVO: 11, RECEBIDO: 12, ID: 13 };
+
+var CAB_FUNC = ['Nome', 'Ativo', 'Criado em', 'PIN protegido (não mexer)', 'Sal (não mexer)'];
+var CAB_TIPOS = ['Lavagem', 'Ativo'];
+var TIPOS_EXEMPLO = ['Lavagem simples', 'Lavagem completa', 'Lavagem com cera',
+  'Higienização interna', 'Lavagem de motor'];
+
+var SESSAO_DIAS = 30;
+var MAX_TENTATIVAS = 5;
+var BLOQUEIO_SEG = 15 * 60;
+var MAX_FOTO_BYTES = 4 * 1024 * 1024;
+var MAX_MINI_BYTES = 150 * 1024;
+
+// ---------------------------------------------------------------- entrada web
+
+function doGet() {
+  return json_({ ok: true, app: 'controle-lavagem', versao: 1 });
+}
+
+function doPost(e) {
+  try {
+    var corpo = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    switch (corpo.acao) {
+      case 'funcionarios': return json_(acaoFuncionarios_());
+      case 'entrar': return json_(acaoEntrar_(corpo));
+      case 'config': return json_(acaoConfig_(corpo));
+      case 'registrar': return json_(acaoRegistrar_(corpo));
+      case 'sair': return json_(acaoSair_(corpo));
+      default: return json_(erro_('acao_invalida', 'Ação desconhecida.'));
+    }
+  } catch (err) {
+    // Só a mensagem do erro vai para o registro: nunca PIN, token ou foto.
+    console.error('Falha no doPost: ' + (err && err.message));
+    return json_(erro_('falha_servidor', 'A planilha não conseguiu salvar agora. O app vai tentar de novo.'));
+  }
+}
+
+// ---------------------------------------------------------------- ações
+
+function acaoFuncionarios_() {
+  var nomes = lerFuncionarios_().filter(function (f) { return f.ativo; })
+    .map(function (f) { return f.nome; }).sort();
+  return { ok: true, funcionarios: nomes };
+}
+
+function acaoEntrar_(corpo) {
+  var nome = String(corpo.nome || '').trim();
+  var pin = String(corpo.pin || '');
+  if (!nome || !/^\d{4,6}$/.test(pin)) return erro_('dados_invalidos', 'Escolha seu nome e digite o PIN (4 a 6 números).');
+
+  var cache = CacheService.getScriptCache();
+  var chave = 'tent_' + hash_(nome.toLowerCase()).slice(0, 40);
+  var tentativas = Number(cache.get(chave) || 0);
+  if (tentativas >= MAX_TENTATIVAS) {
+    return erro_('bloqueado', 'Muitas tentativas erradas. Espere 15 minutos ou peça ajuda ao responsável.');
+  }
+
+  var func = encontrarFuncionario_(nome);
+  var certo = func && func.ativo && func.hash && iguais_(hash_(func.sal + ':' + pin), func.hash);
+  if (!certo) {
+    cache.put(chave, String(tentativas + 1), BLOQUEIO_SEG);
+    return erro_('pin_errado', 'Nome ou PIN não confere.');
+  }
+  cache.remove(chave);
+
+  limparSessoesVencidas_();
+  var token = Utilities.getUuid() + Utilities.getUuid();
+  var expira = Date.now() + SESSAO_DIAS * 24 * 3600 * 1000;
+  PropertiesService.getScriptProperties().setProperty('sess_' + hash_(token),
+    JSON.stringify({ nome: func.nome, exp: expira }));
+  return { ok: true, token: token, nome: func.nome, expira: expira };
+}
+
+function acaoConfig_(corpo) {
+  var sessao = sessao_(corpo.token);
+  if (!sessao) return erro_('sessao', 'Entre de novo com seu nome e PIN.');
+  return { ok: true, tipos: lerTipos_(true), nome: sessao.nome };
+}
+
+function acaoSair_(corpo) {
+  if (corpo.token) PropertiesService.getScriptProperties().deleteProperty('sess_' + hash_(String(corpo.token)));
+  return { ok: true };
+}
+
+function acaoRegistrar_(corpo) {
+  var sessao = sessao_(corpo.token);
+  if (!sessao) return erro_('sessao', 'Entre de novo com seu nome e PIN.');
+
+  var r = validarRegistro_(corpo.registro);
+  if (r.erro) return erro_('dados_invalidos', r.erro);
+  r = r.registro;
+
+  // Quem lavou é o funcionário que estava no aparelho na hora do registro.
+  // Se esse nome não existir na planilha, fica o nome de quem enviou.
+  var func = encontrarFuncionario_(r.funcionario);
+  var nomeFunc = func ? func.nome : sessao.nome;
+
+  var trava = LockService.getScriptLock();
+  trava.waitLock(30000);
+  try {
+    var aba = aba_(ABA_LAVAGENS);
+    if (idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
+
+    var arquivo = salvarFoto_(r);
+    var quando = new Date(r.criadoEm);
+    var linha = [
+      '', r.placa, r.padrao, quando, quando, texto_(r.lavagens.join(' + ')), texto_(nomeFunc),
+      texto_(r.obs), r.placaLida, r.corrigida ? 'Sim' : 'Não', '', new Date(), r.id
+    ];
+    var n = aba.getLastRow() + 1;
+    aba.getRange(n, 1, 1, linha.length).setValues([linha]);
+    aba.getRange(n, COL.DATA).setNumberFormat('dd/MM/yyyy');
+    aba.getRange(n, COL.HORA).setNumberFormat('HH:mm');
+    aba.getRange(n, COL.RECEBIDO).setNumberFormat('dd/MM/yyyy HH:mm:ss');
+    aba.getRange(n, COL.ARQUIVO).setRichTextValue(
+      SpreadsheetApp.newRichTextValue().setText('Abrir foto').setLinkUrl(arquivo.getUrl()).build());
+    colocarMiniatura_(aba, n, r);
+    SpreadsheetApp.flush();
+    return { ok: true, id: r.id };
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------- validação
+
+function validarRegistro_(x) {
+  if (!x || typeof x !== 'object') return { erro: 'Registro vazio.' };
+  var id = String(x.id || '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { erro: 'ID inválido.' };
+
+  var placa = String(x.placa || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  var padrao = /^[A-Z]{3}[0-9][A-Z][0-9]{2}$/.test(placa) ? 'Mercosul'
+    : /^[A-Z]{3}[0-9]{4}$/.test(placa) ? 'Antiga' : '';
+  if (!padrao) return { erro: 'Placa inválida.' };
+
+  var criado = new Date(String(x.criadoEm || ''));
+  var agora = Date.now();
+  if (isNaN(criado.getTime())) return { erro: 'Data inválida.' };
+  // relógio do celular pode estar um pouco errado: aceitamos até 1 dia no futuro
+  if (criado.getTime() > agora + 24 * 3600 * 1000) return { erro: 'Data no futuro. Confira a data do celular.' };
+  if (criado.getTime() < agora - 90 * 24 * 3600 * 1000) return { erro: 'Registro com mais de 90 dias.' };
+
+  var lavagens = Array.isArray(x.lavagens) ? x.lavagens : [];
+  lavagens = lavagens.map(function (l) { return String(l).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60); })
+    .filter(function (l) { return l; });
+  if (!lavagens.length || lavagens.length > 10) return { erro: 'Escolha a lavagem.' };
+
+  var foto = String(x.foto || '');
+  var mini = String(x.mini || '');
+  if (!/^[A-Za-z0-9+/=]+$/.test(foto) || foto.length * 0.75 > MAX_FOTO_BYTES) return { erro: 'Foto inválida ou grande demais.' };
+  if (mini && (!/^[A-Za-z0-9+/=]+$/.test(mini) || mini.length * 0.75 > MAX_MINI_BYTES)) mini = '';
+
+  return { registro: {
+    id: id.toLowerCase(), placa: placa, padrao: padrao, criadoEm: criado.toISOString(),
+    lavagens: lavagens,
+    obs: String(x.obs || '').replace(/[\u0000-\u0009\u000b-\u001f]/g, '').trim().slice(0, 300),
+    placaLida: String(x.placaLida || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10),
+    corrigida: !!x.corrigida,
+    funcionario: String(x.funcionario || '').trim().slice(0, 60),
+    foto: foto, mini: mini
+  } };
+}
+
+// ---------------------------------------------------------------- sessão e funcionários
+
+function sessao_(token) {
+  if (!token || typeof token !== 'string' || token.length < 40) return null;
+  var props = PropertiesService.getScriptProperties();
+  var chave = 'sess_' + hash_(token);
+  var bruto = props.getProperty(chave);
+  if (!bruto) return null;
+  var s = JSON.parse(bruto);
+  if (s.exp < Date.now()) { props.deleteProperty(chave); return null; }
+  var func = encontrarFuncionario_(s.nome);
+  if (!func || !func.ativo) return null; // desativado ou excluído: perde o acesso na hora
+  return s;
+}
+
+function limparSessoesVencidas_() {
+  var props = PropertiesService.getScriptProperties();
+  var todas = props.getProperties();
+  Object.keys(todas).forEach(function (k) {
+    if (k.indexOf('sess_') !== 0) return;
+    try { if (JSON.parse(todas[k]).exp < Date.now()) props.deleteProperty(k); }
+    catch (e) { props.deleteProperty(k); }
+  });
+}
+
+function encerrarSessoesDe_(nome) {
+  var props = PropertiesService.getScriptProperties();
+  var todas = props.getProperties();
+  Object.keys(todas).forEach(function (k) {
+    if (k.indexOf('sess_') !== 0) return;
+    try { if (JSON.parse(todas[k]).nome.toLowerCase() === nome.toLowerCase()) props.deleteProperty(k); }
+    catch (e) { props.deleteProperty(k); }
+  });
+}
+
+function lerFuncionarios_() {
+  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_FUNC);
+  if (!aba || aba.getLastRow() < 2) return [];
+  return aba.getRange(2, 1, aba.getLastRow() - 1, 5).getValues().map(function (l, i) {
+    return { linha: i + 2, nome: String(l[0]).trim(), ativo: sim_(l[1]), hash: String(l[3]), sal: String(l[4]) };
+  }).filter(function (f) { return f.nome; });
+}
+
+function encontrarFuncionario_(nome) {
+  var alvo = String(nome || '').trim().toLowerCase();
+  if (!alvo) return null;
+  var lista = lerFuncionarios_();
+  for (var i = 0; i < lista.length; i++) if (lista[i].nome.toLowerCase() === alvo) return lista[i];
+  return null;
+}
+
+function lerTipos_(soAtivos) {
+  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_TIPOS);
+  if (!aba || aba.getLastRow() < 2) return [];
+  return aba.getRange(2, 1, aba.getLastRow() - 1, 2).getValues()
+    .filter(function (l) { return String(l[0]).trim() && (!soAtivos || sim_(l[1])); })
+    .map(function (l) { return String(l[0]).trim().slice(0, 60); });
+}
+
+// ---------------------------------------------------------------- planilha e Drive
+
+function idJaExiste_(aba, id) {
+  if (aba.getLastRow() < 2) return false;
+  return !!aba.getRange(2, COL.ID, aba.getLastRow() - 1, 1)
+    .createTextFinder(id).matchEntireCell(true).findNext();
+}
+
+function pastaDasFotos_(quando) {
+  var props = PropertiesService.getScriptProperties();
+  var raiz;
+  try { raiz = DriveApp.getFolderById(props.getProperty('PASTA_FOTOS')); }
+  catch (e) {
+    raiz = DriveApp.createFolder('Controle de Lavagem · Fotos das placas');
+    props.setProperty('PASTA_FOTOS', raiz.getId());
+  }
+  var mes = Utilities.formatDate(quando, FUSO, 'yyyy-MM');
+  var sub = raiz.getFoldersByName(mes);
+  return sub.hasNext() ? sub.next() : raiz.createFolder(mes);
+}
+
+function salvarFoto_(r) {
+  var quando = new Date(r.criadoEm);
+  var pasta = pastaDasFotos_(quando);
+  // Se o envio anterior caiu depois de salvar a foto, reaproveita a mesma foto.
+  var jaTem = pasta.searchFiles('title contains "' + r.id + '"');
+  if (jaTem.hasNext()) return jaTem.next();
+  var nome = r.placa + '_' + Utilities.formatDate(quando, FUSO, 'yyyy-MM-dd_HH-mm') + '_' + r.id + '.jpg';
+  var blob = Utilities.newBlob(Utilities.base64Decode(r.foto), 'image/jpeg', nome);
+  return pasta.createFile(blob); // fica privado: só a dona da planilha abre
+}
+
+function colocarMiniatura_(aba, n, r) {
+  var celula = aba.getRange(n, COL.FOTO);
+  if (r.mini) {
+    try {
+      var img = SpreadsheetApp.newCellImage()
+        .setSourceUrl('data:image/jpeg;base64,' + r.mini)
+        .setAltTextTitle('Placa ' + r.placa).build();
+      celula.setValue(img);
+      aba.setRowHeight(n, 64);
+      return;
+    } catch (e) {
+      console.warn('Miniatura não entrou na célula: ' + e.message);
+    }
+  }
+  celula.setValue('(ver "Abrir foto")');
+}
+
+// ---------------------------------------------------------------- menu da planilha
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Lava-rápido')
+    .addItem('1. Preparar a planilha (só na primeira vez)', 'configurar')
+    .addSeparator()
+    .addItem('Adicionar funcionário', 'adicionarFuncionario')
+    .addItem('Trocar PIN de funcionário', 'trocarPin')
+    .addItem('Excluir funcionário', 'excluirFuncionario')
+    .addSeparator()
+    .addItem('Desconectar todos os celulares', 'desconectarTodos')
+    .addToUi();
+}
+
+function configurar() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ss.setSpreadsheetTimeZone(FUSO);
+  ss.setSpreadsheetLocale('pt_BR');
+
+  var lav = prepararAba_(ABA_LAVAGENS, CAB_LAVAGENS);
+  [110, 100, 90, 95, 60, 220, 130, 220, 120, 110, 100, 150, 120]
+    .forEach(function (w, i) { lav.setColumnWidth(i + 1, w); });
+  lav.getRange('B:B').setFontWeight('bold').setFontFamily('Roboto Mono');
+
+  var tipos = prepararAba_(ABA_TIPOS, CAB_TIPOS);
+  if (tipos.getLastRow() < 2) {
+    tipos.getRange(2, 1, TIPOS_EXEMPLO.length, 2)
+      .setValues(TIPOS_EXEMPLO.map(function (t) { return [t, 'SIM']; }));
+  }
+  tipos.setColumnWidth(1, 260);
+  regraSimNao_(tipos.getRange('B2:B'));
+
+  var func = prepararAba_(ABA_FUNC, CAB_FUNC);
+  func.setColumnWidth(1, 220);
+  regraSimNao_(func.getRange('B2:B'));
+  func.hideColumns(4, 2);
+
+  var padrao = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
+  if (padrao && padrao.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(padrao);
+
+  pastaDasFotos_(new Date());
+  SpreadsheetApp.getUi().alert('Planilha pronta.\n\nAgora: menu Lava-rápido > Adicionar funcionário, ' +
+    'e troque os exemplos da aba "Tipos de lavagem" pelas lavagens de verdade.');
+}
+
+function adicionarFuncionario() {
+  var ui = SpreadsheetApp.getUi();
+  var nome = perguntar_('Nome do funcionário (como vai aparecer no app):');
+  if (!nome) return;
+  if (nome.length > 60) { ui.alert('Nome muito comprido.'); return; }
+  if (encontrarFuncionario_(nome)) { ui.alert('Já existe um funcionário com esse nome.'); return; }
+  var pin = pedirPin_('PIN de ' + nome + ' (4 a 6 números). Passe para ele em particular:');
+  if (!pin) return;
+  var sal = Utilities.getUuid();
+  aba_(ABA_FUNC).appendRow([texto_(nome), 'SIM', new Date(), hash_(sal + ':' + pin), sal]);
+  ui.alert(nome + ' foi adicionado. Ele já pode entrar no app.');
+}
+
+function trocarPin() {
+  var ui = SpreadsheetApp.getUi();
+  var func = encontrarFuncionario_(perguntar_('Nome do funcionário:'));
+  if (!func) { ui.alert('Funcionário não encontrado.'); return; }
+  var pin = pedirPin_('Novo PIN de ' + func.nome + ' (4 a 6 números):');
+  if (!pin) return;
+  var sal = Utilities.getUuid();
+  aba_(ABA_FUNC).getRange(func.linha, 4, 1, 2).setValues([[hash_(sal + ':' + pin), sal]]);
+  encerrarSessoesDe_(func.nome);
+  ui.alert('PIN trocado. ' + func.nome + ' precisa entrar de novo no app com o PIN novo.');
+}
+
+function excluirFuncionario() {
+  var ui = SpreadsheetApp.getUi();
+  var func = encontrarFuncionario_(perguntar_('Nome do funcionário a excluir:'));
+  if (!func) { ui.alert('Funcionário não encontrado.'); return; }
+  var ok = ui.alert('Excluir ' + func.nome + '?',
+    'Ele perde o acesso ao app na hora. As lavagens que ele já registrou continuam na planilha.',
+    ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  aba_(ABA_FUNC).deleteRow(func.linha);
+  encerrarSessoesDe_(func.nome);
+  ui.alert(func.nome + ' foi excluído.');
+}
+
+function desconectarTodos() {
+  var ui = SpreadsheetApp.getUi();
+  var ok = ui.alert('Desconectar todos os celulares?',
+    'Todos vão precisar entrar de novo com nome e PIN. Lavagens guardadas nos celulares não se perdem.',
+    ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  var props = PropertiesService.getScriptProperties();
+  Object.keys(props.getProperties()).forEach(function (k) { if (k.indexOf('sess_') === 0) props.deleteProperty(k); });
+  ui.alert('Pronto. Todos foram desconectados.');
+}
+
+// ---------------------------------------------------------------- ajudantes
+
+function prepararAba_(nome, cabecalho) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var aba = ss.getSheetByName(nome) || ss.insertSheet(nome);
+  if (aba.getLastRow() === 0) aba.getRange(1, 1, 1, cabecalho.length).setValues([cabecalho]);
+  aba.getRange(1, 1, 1, cabecalho.length).setFontWeight('bold').setBackground('#0b5d7a').setFontColor('#ffffff');
+  aba.setFrozenRows(1);
+  return aba;
+}
+
+function aba_(nome) {
+  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
+  if (!aba) throw new Error('Aba "' + nome + '" não existe. Rode Lava-rápido > Preparar a planilha.');
+  return aba;
+}
+
+function regraSimNao_(intervalo) {
+  intervalo.setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInList(['SIM', 'NÃO'], true).setAllowInvalid(false).build());
+}
+
+function perguntar_(texto) {
+  var ui = SpreadsheetApp.getUi();
+  var r = ui.prompt(texto, ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return '';
+  return r.getResponseText().trim();
+}
+
+function pedirPin_(texto) {
+  var pin = perguntar_(texto);
+  if (!pin) return '';
+  if (!/^\d{4,6}$/.test(pin)) { SpreadsheetApp.getUi().alert('O PIN precisa ter de 4 a 6 números.'); return ''; }
+  return pin;
+}
+
+function sim_(v) {
+  var s = String(v).trim().toUpperCase();
+  return s === 'SIM' || s === 'S' || s === 'TRUE' || s === 'VERDADEIRO';
+}
+
+function texto_(s) {
+  s = String(s == null ? '' : s);
+  return /^[=+\-@]/.test(s) ? "'" + s : s; // impede que um texto vire fórmula
+}
+
+function hash_(s) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8);
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+function iguais_(a, b) {
+  if (a.length !== b.length) return false;
+  var d = 0;
+  for (var i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+function erro_(codigo, mensagem) { return { ok: false, erro: codigo, mensagem: mensagem }; }
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}

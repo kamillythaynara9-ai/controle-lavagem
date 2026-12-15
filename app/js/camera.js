@@ -1,0 +1,95 @@
+// Câmera com moldura de placa. Se a câmera ao vivo não abrir (permissão negada,
+// navegador antigo), o app usa a câmera normal do celular pelo campo de arquivo.
+
+const PROPORCAO_PLACA = 400 / 130; // placa de carro: 40 cm x 13 cm
+const MAX_FOTO = 1600; // lado maior da foto guardada (px)
+
+let fluxo = null;
+
+export async function abrirCamera(video) {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('sem_camera');
+  fluxo = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: false,
+  });
+  video.srcObject = fluxo;
+  await video.play();
+}
+
+export function fecharCamera(video) {
+  fluxo?.getTracks().forEach((t) => t.stop());
+  fluxo = null;
+  if (video) video.srcObject = null;
+}
+
+/** Onde a moldura está, em pixels do vídeo de verdade (o vídeo é mostrado com object-fit: cover). */
+function molduraNoVideo(video, moldura) {
+  const vr = video.getBoundingClientRect();
+  const mr = moldura.getBoundingClientRect();
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const escala = Math.max(vr.width / vw, vr.height / vh);
+  const sobraX = (vw * escala - vr.width) / 2;
+  const sobraY = (vh * escala - vr.height) / 2;
+  return {
+    x: (mr.left - vr.left + sobraX) / escala,
+    y: (mr.top - vr.top + sobraY) / escala,
+    l: mr.width / escala,
+    a: mr.height / escala,
+  };
+}
+
+function canvasDe(fonte, sx, sy, sw, sh, maxLado) {
+  const escala = Math.min(1, maxLado / Math.max(sw, sh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * escala);
+  c.height = Math.round(sh * escala);
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(fonte, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+
+const paraBlob = (canvas, qualidade) =>
+  new Promise((ok, falha) => canvas.toBlob((b) => (b ? ok(b) : falha(new Error('Foto não gerou'))), 'image/jpeg', qualidade));
+
+/** Recorte da placa com uma folga em volta, limitado à imagem. */
+function recorteComFolga(fonte, fw, fh, r, folga = 0.08) {
+  const fx = r.l * folga, fy = r.a * folga;
+  const x = Math.max(0, r.x - fx), y = Math.max(0, r.y - fy);
+  const l = Math.min(fw - x, r.l + fx * 2), a = Math.min(fh - y, r.a + fy * 2);
+  return canvasDe(fonte, x, y, l, a, 900);
+}
+
+/** Tira a foto da câmera ao vivo: foto inteira (para o Drive), recorte da placa (OCR) e miniatura (planilha). */
+export async function capturar(video, moldura) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) throw new Error('A câmera ainda está abrindo');
+  const inteira = canvasDe(video, 0, 0, vw, vh, MAX_FOTO);
+  const recorte = recorteComFolga(video, vw, vh, molduraNoVideo(video, moldura));
+  return montar(inteira, recorte);
+}
+
+/** Foto que veio do campo de arquivo (câmera normal do celular). Usa o centro da foto. */
+export async function deArquivo(arquivo) {
+  const bmp = await createImageBitmap(arquivo, { imageOrientation: 'from-image' });
+  const inteira = canvasDe(bmp, 0, 0, bmp.width, bmp.height, MAX_FOTO);
+  // sem moldura: supõe a placa no meio, ocupando boa parte da largura
+  const l = bmp.width * 0.8;
+  const a = Math.min(bmp.height * 0.6, l / PROPORCAO_PLACA * 1.6);
+  const recorte = canvasDe(bmp, (bmp.width - l) / 2, (bmp.height - a) / 2, l, a, 900);
+  bmp.close?.();
+  return montar(inteira, recorte, true);
+}
+
+async function montar(inteira, recorte, semMoldura = false) {
+  const mini = canvasDe(recorte, 0, 0, recorte.width, recorte.height, 320);
+  return {
+    foto: await paraBlob(inteira, 0.82),
+    mini: await paraBlob(mini, 0.75),
+    recorte,
+    inteira,
+    semMoldura,
+  };
+}
+
+export { PROPORCAO_PLACA };

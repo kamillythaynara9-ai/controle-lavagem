@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Controle de Lavagem</title>
+  <meta name="description" content="Registro das lavagens do lava-rápido: foto da placa, leitura automática, data, hora e lavagem.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f3f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c1418" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icone-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icone-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="preload" href="fonts/plus-jakarta-sans-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+  <script src="vendor/tesseract/tesseract.min.js" defer></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topo">
+    <div class="marca"><span class="gota" aria-hidden="true"></span><span id="nome-app">Controle de Lavagem</span></div>
+    <button class="situacao" id="situacao" type="button" hidden>
+      <span class="ponto" aria-hidden="true"></span><span id="situacao-texto">Online</span>
+    </button>
+  </header>
+
+  <main>
+    <!-- ENTRAR -->
+    <section class="tela" id="tela-entrar" hidden>
+      <h1>Entrar</h1>
+      <p class="suave">Escolha seu nome e digite seu PIN.</p>
+      <form id="form-entrar" class="cartao" autocomplete="off" novalidate>
+        <label for="entrar-nome">Seu nome</label>
+        <select id="entrar-nome" required><option value="">Carregando…</option></select>
+        <label for="entrar-pin">PIN</label>
+        <input id="entrar-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" required placeholder="4 a 6 números">
+        <p class="erro" id="entrar-erro" role="alert"></p>
+        <button class="botao principal" type="submit" id="entrar-botao">Entrar</button>
+      </form>
+      <p class="suave pequeno" id="entrar-dica"></p>
+    </section>
+
+    <!-- NOVA LAVAGEM -->
+    <section class="tela" id="tela-nova" hidden>
+      <h1>Nova lavagem</h1>
+
+      <div class="cartao" id="passo-foto">
+        <button class="botao principal grande" type="button" id="btn-fotografar">
+          <span class="icone-camera" aria-hidden="true"></span> Fotografar placa
+        </button>
+        <label class="botao secundario" for="arquivo-foto">Usar a câmera do celular</label>
+        <input id="arquivo-foto" type="file" accept="image/*" capture="environment" hidden>
+      </div>
+
+      <form id="form-lavagem" class="cartao" hidden novalidate>
+        <div class="previa">
+          <img id="previa-mini" alt="Foto da placa">
+          <button class="link" type="button" id="btn-refazer">Tirar outra foto</button>
+        </div>
+
+        <label for="placa">Placa</label>
+        <div class="campo-placa">
+          <input id="placa" class="placa" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8" placeholder="ABC1D23" required>
+          <span class="lendo" id="lendo" hidden><span class="giro" aria-hidden="true"></span>Lendo a placa…</span>
+        </div>
+        <p class="dica" id="placa-dica">Confira a placa. Se estiver errada, corrija.</p>
+
+        <div class="data-hora">
+          <div><span class="rotulo">Data</span><strong id="mostra-data">--</strong></div>
+          <div><span class="rotulo">Hora</span><strong id="mostra-hora">--</strong></div>
+        </div>
+
+        <fieldset>
+          <legend>Lavagem</legend>
+          <div class="opcoes" id="opcoes-lavagem"></div>
+          <p class="suave pequeno" id="lavagem-vazia" hidden>Nenhuma lavagem cadastrada. Peça ao responsável para preencher a aba "Tipos de lavagem" da planilha.</p>
+        </fieldset>
+
+        <label for="obs">Observação <span class="suave">(opcional)</span></label>
+        <textarea id="obs" rows="2" maxlength="300" placeholder="Ex.: cliente pediu atenção nas rodas"></textarea>
+
+        <p class="aviso" id="aviso-repetida" hidden></p>
+        <p class="erro" id="lavagem-erro" role="alert"></p>
+        <button class="botao principal grande" type="submit" id="btn-salvar">Salvar lavagem</button>
+      </form>
+    </section>
+
+    <!-- REGISTROS -->
+    <section class="tela" id="tela-registros" hidden>
+      <h1>Registros</h1>
+      <div class="resumo cartao">
+        <p id="resumo-texto">--</p>
+        <button class="botao secundario" type="button" id="btn-enviar">Enviar agora</button>
+      </div>
+      <ul class="lista" id="lista"></ul>
+      <p class="suave pequeno">Aqui aparecem as lavagens feitas neste celular nos últimos dias. A planilha guarda tudo.</p>
+    </section>
+
+    <!-- CONTA -->
+    <section class="tela" id="tela-conta" hidden>
+      <h1>Conta</h1>
+      <div class="cartao">
+        <p>Conectado como <strong id="conta-nome">--</strong></p>
+        <button class="botao secundario" type="button" id="btn-atualizar">Atualizar lista de lavagens</button>
+        <button class="botao perigo" type="button" id="btn-sair">Sair deste celular</button>
+      </div>
+      <div class="cartao">
+        <h2>Instalar no celular</h2>
+        <p class="suave">Android: menu ⋮ do Chrome &gt; <strong>Adicionar à tela inicial</strong>.<br>iPhone: botão Compartilhar do Safari &gt; <strong>Adicionar à Tela de Início</strong>.</p>
+      </div>
+      <p class="suave pequeno">Versão <span id="versao"></span></p>
+    </section>
+  </main>
+
+  <nav class="abas" id="abas" hidden>
+    <button type="button" data-tela="tela-nova" class="ativa"><span class="ic ic-mais" aria-hidden="true"></span>Nova</button>
+    <button type="button" data-tela="tela-registros"><span class="ic ic-lista" aria-hidden="true"></span>Registros<span class="contador" id="contador" hidden>0</span></button>
+    <button type="button" data-tela="tela-conta"><span class="ic ic-pessoa" aria-hidden="true"></span>Conta</button>
+  </nav>
+
+  <!-- CÂMERA -->
+  <div class="camera" id="camera" hidden>
+    <video id="video" playsinline muted></video>
+    <div class="mascara"><div class="moldura" id="moldura"></div></div>
+    <p class="camera-dica">Encaixe a placa dentro do retângulo</p>
+    <div class="camera-botoes">
+      <button class="botao fantasma" type="button" id="btn-cancelar-camera">Cancelar</button>
+      <button class="disparo" type="button" id="btn-capturar" aria-label="Tirar foto"></button>
+      <span class="espaco"></span>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "controle-lavagem",
+  "version": "1.0.0",
+  "private": true,
+  "description": "App de controle de lavagem: foto da placa, leitura automática e Planilha Google",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/placa.test.mjs tests/apps-script.test.mjs",
+    "test:e2e": "node tests/e2e.mjs tudo",
+    "servidor": "node tests/servidor-teste.mjs",
+    "atualizar-leitor": "node tests/copiar-leitor.mjs"
+  },
+  "devDependencies": {
+    "tesseract.js": "7.0.0"
+  }
+}
