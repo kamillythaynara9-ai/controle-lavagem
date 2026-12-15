@@ -1,5 +1,8 @@
 # Mudanças
 
+## 1.3.1 (15/12/2026)
+- Foto grande guardada no Drive menor (1024 px, qualidade 72%: cerca de 40% do tamanho anterior), decisão dela para o Drive grátis durar uns 3 anos. A leitura da placa não muda (usa o recorte da câmera).
+
 ## 1.3.0 (15/12/2026): bateria de testes de carga, caos e segurança
 - Celular e envio em segundo plano não mandam a fila ao mesmo tempo (trava compartilhada).
 - Tela de entrar tenta buscar a lista de nomes de novo sozinha (antes ficava em "Sem conexão" até reabrir).

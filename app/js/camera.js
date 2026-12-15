@@ -2,7 +2,7 @@
 // navegador antigo), o app usa a câmera normal do celular pelo campo de arquivo.
 
 const PROPORCAO_PLACA = 400 / 130; // placa de carro: 40 cm x 13 cm
-const MAX_FOTO = 1600; // lado maior da foto guardada (px)
+const MAX_FOTO = 1024; // lado maior da foto guardada (px): ~120 KB, placa legível e o Drive grátis dura uns 3 anos
 
 let fluxo = null;
 
@@ -100,7 +100,7 @@ function miniaturaPadrao(recorte) {
 async function montar(inteira, recorte, semMoldura = false) {
   const mini = miniaturaPadrao(recorte);
   return {
-    foto: await paraBlob(inteira, 0.82),
+    foto: await paraBlob(inteira, 0.72),
     mini: await paraBlob(mini, 0.75),
     recorte,
     inteira,
