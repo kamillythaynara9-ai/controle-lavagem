@@ -1,11 +1,11 @@
 import { CONFIG } from './config.js';
 import { chamar, urlPlanilha, lerUrlDoEndereco, ErroRede, ErroServidor } from './api.js';
 import * as fila from './fila.js';
-import { abrirCamera, fecharCamera, capturar, deArquivo } from './camera.js';
+import { abrirCamera, fecharCamera, capturar, deArquivo, aplicarZoom } from './camera.js';
 import { lerPlaca, prepararLeitor } from './ocr.js';
 import { limpar, padraoDaPlaca, formatarPlaca } from './placa.js';
 
-const VERSAO = '1.3.1';
+const VERSAO = '1.4.0';
 const $ = (id) => document.getElementById(id);
 
 const CHAVE_SESSAO = 'lavagem.sessao';
@@ -160,12 +160,33 @@ $('btn-fotografar').addEventListener('click', async () => {
   cam.hidden = false;
   document.body.classList.add('sem-rolagem');
   try {
-    await abrirCamera($('video'));
+    const { zoomMax, zoomMin } = await abrirCamera($('video'));
+    desenharZoom(zoomMin, zoomMax);
   } catch {
     fecharTelaCamera();
     // sem câmera ao vivo: abre a câmera normal do celular
     $('arquivo-foto').click();
   }
+});
+
+/** Botões 1x, 2x, 3x… só quando a câmera do celular tem zoom. Lembra o último usado. */
+function desenharZoom(min, max) {
+  const caixa = $('zoom');
+  const niveis = max >= 2 ? [1, 2, 3, 4].filter((z) => z >= min && z <= max) : [];
+  caixa.hidden = niveis.length < 2;
+  if (caixa.hidden) return;
+  const guardado = Number(localStorage.getItem('lavagem.zoom')) || 1;
+  const atualZ = niveis.includes(guardado) ? guardado : 1;
+  caixa.innerHTML = niveis.map((z) => `<button type="button" data-zoom="${z}" class="${z === atualZ ? 'ativo' : ''}" aria-pressed="${z === atualZ}">${z}x</button>`).join('');
+  if (atualZ !== 1) aplicarZoom(atualZ);
+}
+
+$('zoom').addEventListener('click', (e) => {
+  const z = Number(e.target.dataset?.zoom);
+  if (!z) return;
+  aplicarZoom(z);
+  localStorage.setItem('lavagem.zoom', String(z));
+  for (const b of $('zoom').children) { const sim = Number(b.dataset.zoom) === z; b.classList.toggle('ativo', sim); b.setAttribute('aria-pressed', String(sim)); }
 });
 
 function fecharTelaCamera() {

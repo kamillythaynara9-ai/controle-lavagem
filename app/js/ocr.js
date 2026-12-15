@@ -135,7 +135,7 @@ function comMargem(canvas) {
  * (bem mais larga que alta). Também mede a inclinação dela (momentos da mancha).
  * Devolve { x, y, l, a, angulo } em pixels do recorte, ou null.
  */
-export function localizar(fonte) {
+export function localizar(fonte, { semBorda = false } = {}) {
   const LARG = 320;
   const esc = LARG / fonte.width;
   const W = LARG, H = Math.max(1, Math.round(fonte.height * esc));
@@ -176,6 +176,8 @@ export function localizar(fonte) {
     // as letras escuras "furam" a parte branca, por isso aceitamos mancha bem vazada
     if (area < n * 0.03 || l / a < 1.6 || l / a > 7 || area / (l * a) < 0.25) continue;
     if (minX === 0 && maxX === W - 1 && minY === 0 && maxY === H - 1) continue; // fundo inteiro
+    // no recorte em volta de uma placa pequena, mancha que encosta na beira é o carro, não a placa
+    if (semBorda && (minX === 0 || maxX === W - 1 || minY === 0 || maxY === H - 1)) continue;
     if (!melhorMancha || area > melhorMancha.area) {
       const mx = sx / area, my = sy / area;
       const mu20 = sxx / area - mx * mx, mu02 = syy / area - my * my, mu11 = sxy / area - mx * my;
@@ -213,6 +215,114 @@ export function placaAchada(fonte, m) {
 }
 
 /**
+ * Acha placas PEQUENAS (foto de longe, placa clara em carro claro) pelas letras:
+ * placa tem muitas bordas verticais juntas numa faixa larga e baixa. Marca as
+ * bordas, junta as vizinhas na horizontal e fica com os blocos com formato de
+ * placa. Devolve até `max` caixas { x, y, l, a } em pixels da fonte, da mais provável.
+ */
+export function candidatosPlaca(fonte, max = 4) {
+  // duas escalas: uma para placa pequena (longe) e outra para placa grande
+  const todas = [...candidatosNaEscala(fonte, 720), ...candidatosNaEscala(fonte, 320)];
+  todas.sort((p, q) => q.nota - p.nota);
+  const escolhidas = [];
+  for (const b of todas) {
+    // pula caixa quase igual a uma já escolhida
+    if (escolhidas.some((e) => Math.abs(e.x - b.x) < e.l * 0.3 && Math.abs(e.y - b.y) < e.a * 0.5 && Math.abs(e.l - b.l) < e.l * 0.4)) continue;
+    escolhidas.push(b);
+    if (escolhidas.length >= max) break;
+  }
+  return escolhidas;
+}
+
+function candidatosNaEscala(fonte, largura) {
+  const max = 6;
+  const W = Math.min(largura, fonte.width);
+  const esc = W / fonte.width;
+  const H = Math.max(1, Math.round(fonte.height * esc));
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(fonte, 0, 0, W, H);
+  const d = ctx.getImageData(0, 0, W, H).data;
+  const n = W * H;
+  const g = new Uint8Array(n);
+  for (let i = 0; i < n; i++) g[i] = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) | 0;
+  // borda vertical: diferença entre o pixel da esquerda e o da direita
+  const borda = new Uint8Array(n);
+  const hist = new Uint32Array(256);
+  for (let y = 0; y < H; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x;
+      const v = Math.min(255, Math.abs(g[i + 1] - g[i - 1]));
+      borda[i] = v; hist[v]++;
+    }
+  }
+  // limiar: as 8% bordas mais fortes, e no mínimo um contraste de verdade
+  let acum = 0, limiar = 40; // imagem com poucas bordas: qualquer contraste de verdade conta
+  for (let v = 255; v > 0; v--) { acum += hist[v]; if (acum > n * 0.08) { limiar = v; break; } }
+  limiar = Math.max(limiar, 40);
+  // junta bordas vizinhas na mesma linha (as letras viram um bloco só)
+  const fecha = Math.max(3, Math.round(W / 70));
+  const marca = new Uint8Array(n);
+  for (let y = 0; y < H; y++) {
+    let ultima = -1e9;
+    for (let x = 0; x < W; x++) {
+      if (borda[y * W + x] >= limiar) {
+        if (x - ultima <= fecha) for (let k = ultima + 1; k <= x; k++) marca[y * W + k] = 1;
+        marca[y * W + x] = 1;
+        ultima = x;
+      }
+    }
+  }
+  // blocos ligados (vizinhos de cima, baixo, lados)
+  const rotulo = new Int32Array(n).fill(-1);
+  const pilha = new Int32Array(n);
+  const blocos = [];
+  for (let i0 = 0; i0 < n; i0++) {
+    if (!marca[i0] || rotulo[i0] !== -1) continue;
+    let topo = 0; pilha[topo++] = i0; rotulo[i0] = i0;
+    let area = 0, minX = W, minY = H, maxX = 0, maxY = 0, forca = 0;
+    while (topo) {
+      const i = pilha[--topo];
+      const x = i % W, y = (i / W) | 0;
+      area++; forca += borda[i] >= limiar ? 1 : 0;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (x > 0 && marca[i - 1] && rotulo[i - 1] === -1) { rotulo[i - 1] = i0; pilha[topo++] = i - 1; }
+      if (x < W - 1 && marca[i + 1] && rotulo[i + 1] === -1) { rotulo[i + 1] = i0; pilha[topo++] = i + 1; }
+      if (y > 0 && marca[i - W] && rotulo[i - W] === -1) { rotulo[i - W] = i0; pilha[topo++] = i - W; }
+      if (y < H - 1 && marca[i + W] && rotulo[i + W] === -1) { rotulo[i + W] = i0; pilha[topo++] = i + W; }
+    }
+    const l = maxX - minX + 1, a = maxY - minY + 1;
+    const prop = l / a, cheio = area / (l * a);
+    if (l < W * 0.04 || l > W * 0.95 || a < 6 || prop < 1.8 || prop > 9 || cheio < 0.3) continue;
+    // nota: blocos com proporção de letras de placa (~4:1), cheios e com muitas bordas fortes
+    // letras da placa são o texto mais alto (o nome da cidade e "BRASIL" são menores)
+    const nota = cheio * (forca / area) * Math.min(1, l / (W * 0.08)) * Math.sqrt(a / H) / (1 + Math.abs(Math.log(prop / 4)));
+    blocos.push({ x: minX, y: minY, l, a, nota });
+  }
+  blocos.sort((p, q) => q.nota - p.nota);
+  // a caixa ganha folga: a faixa das letras é só uma parte da placa
+  return blocos.slice(0, max).map((b) => {
+    const fx = b.l * 0.12, fy = b.a * 0.6;
+    const x = Math.max(0, b.x - fx), y = Math.max(0, b.y - fy);
+    const l = Math.min(W - x, b.l + fx * 2), a = Math.min(H - y, b.a + fy * 2);
+    return { x: x / esc, y: y / esc, l: l / esc, a: a / esc, nota: b.nota };
+  });
+}
+
+/** Recorta uma caixa da fonte com altura fixa (aumenta placa pequena). */
+function recortarCaixa(fonte, b, altura = 160) {
+  const c = document.createElement('canvas');
+  const escala = altura / b.a;
+  c.width = Math.max(1, Math.round(b.l * escala));
+  c.height = altura;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(fonte, b.x, b.y, b.l, b.a, 0, 0, c.width, c.height);
+  return c;
+}
+
+/**
  * Lê a placa a partir do recorte (a moldura da câmera ou o meio da foto).
  * Primeiro acha a placa e desentorta; depois tenta alguns tratamentos e
  * escolhe a leitura que melhor encaixa no formato de placa.
@@ -220,7 +330,23 @@ export function placaAchada(fonte, m) {
  */
 export async function lerPlaca(recorte) {
   const w = await prepararLeitor();
-  const m = localizar(recorte);
+  const leituras = [];
+  if (await lerDePerto(w, recorte, leituras)) return { placa: melhorPlaca(leituras), leituras };
+  // Não achou com certeza: a placa pode estar pequena (foto de longe) ou num carro
+  // claro. Procura pelas letras, recorta em volta e lê de novo como se fosse de perto.
+  const fonte = fonteOriginal(recorte);
+  for (const b of candidatosPlaca(fonte, 3)) {
+    // recorte justo (a caixa já vem com folga): assim o contraste é medido só na placa,
+    // sem o carro claro em volta, que deixava a placa cinza toda preta
+    const pedaco = recortarCaixa(fonte, b, Math.max(200, Math.min(600, Math.round(900 * b.a / b.l))));
+    if (await lerDePerto(w, pedaco, leituras)) break;
+  }
+  return { placa: melhorPlaca(leituras), leituras };
+}
+
+/** As tentativas de leitura de uma imagem onde a placa ocupa boa parte. Devolve true se leu com certeza. */
+async function lerDePerto(w, recorte, leituras, opcoes) {
+  const m = localizar(recorte, opcoes);
   const tentativas = [];
   if (m) {
     const p = placaAchada(recorte, m);
@@ -234,16 +360,19 @@ export async function lerPlaca(recorte) {
     () => tratar(recortar(recorte, 0, 0, 1, 1, 200), true), // a moldura inteira
     () => tratar(recortar(recorte, 0.02, 0.25, 0.96, 0.7), false),
   );
-  const leituras = [];
   for (const fazer of tentativas) {
     const imagem = fazer();
+    if (globalThis.__dbgImgs) globalThis.__dbgImgs.push(imagem ? imagem.toDataURL('image/png') : null);
     if (!imagem) continue;
     const { data } = await w.recognize(imagem);
     const leitura = { texto: data.text || '', confianca: data.confidence || 0 };
     leituras.push(leitura);
     const c = candidatas(leitura.texto, leitura.confianca)[0];
     // leitura limpa (sem trocar nenhuma letra) e com boa confiança: não precisa insistir
-    if (c && c.custo === 0 && leitura.confianca >= 70) break;
+    if (c && c.custo === 0 && leitura.confianca >= 70) return true;
   }
-  return { placa: melhorPlaca(leituras), leituras };
+  return false;
 }
+
+/** O recorte pode trazer junto a imagem em resolução cheia (para achar placa pequena). */
+const fonteOriginal = (recorte) => recorte.cheio || recorte;

@@ -10,7 +10,8 @@
     "servidor": "node tests/servidor-teste.mjs",
     "atualizar-leitor": "node tests/copiar-leitor.mjs",
     "test:carga": "node tests/carga.mjs 24 40",
-    "test:fila-grande": "node tests/fila-grande.mjs 2000"
+    "test:fila-grande": "node tests/fila-grande.mjs 2000",
+    "test:longe": "python3 tests/gerar_longe.py 3 && python3 tests/gerar_longe.py 5 && node tests/ocr-longe.mjs tests/fotos tests/fotos-longe-3x tests/fotos-longe-5x"
   },
   "devDependencies": {
     "tesseract.js": "7.0.0"

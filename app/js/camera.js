@@ -8,12 +8,25 @@ let fluxo = null;
 
 export async function abrirCamera(video) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('sem_camera');
+  // Pede a maior resolução que a câmera der (até 4K): placa de longe precisa de pixels.
   fluxo = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } },
     audio: false,
   });
   video.srcObject = fluxo;
   await video.play();
+  const trilha = fluxo.getVideoTracks()[0];
+  const pode = trilha?.getCapabilities?.() || {};
+  // foco contínuo, quando o celular deixa escolher
+  if (pode.focusMode?.includes('continuous')) trilha.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  // zoom da própria câmera (melhor que ampliar a foto depois): devolve até onde vai
+  return { zoomMax: pode.zoom?.max ? Math.min(pode.zoom.max, 5) : 0, zoomMin: pode.zoom?.min || 1 };
+}
+
+/** Aplica o zoom da câmera (1 = normal). */
+export function aplicarZoom(valor) {
+  const trilha = fluxo?.getVideoTracks()[0];
+  return trilha?.applyConstraints({ advanced: [{ zoom: valor }] }).catch(() => {});
 }
 
 export function fecharCamera(video) {
@@ -57,7 +70,7 @@ function recorteComFolga(fonte, fw, fh, r, folga = 0.08) {
   const fx = r.l * folga, fy = r.a * folga;
   const x = Math.max(0, r.x - fx), y = Math.max(0, r.y - fy);
   const l = Math.min(fw - x, r.l + fx * 2), a = Math.min(fh - y, r.a + fy * 2);
-  return canvasDe(fonte, x, y, l, a, 900);
+  return canvasDe(fonte, x, y, l, a, 1600); // resolução alta: a placa pode estar pequena dentro da moldura
 }
 
 /** Tira a foto da câmera ao vivo: foto inteira (para o Drive), recorte da placa (OCR) e miniatura (planilha). */
