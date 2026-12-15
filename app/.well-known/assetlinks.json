@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "br.com.ders.lavagem",
+      "sha256_cert_fingerprints": ["7E:B4:70:A6:06:3B:A1:87:8D:61:FC:48:55:7B:EA:06:F6:DD:C4:D6:72:A6:ED:1E:16:26:73:EE:E4:AD:A3:44"]
+    }
+  }
+]
