@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>Controle de Lavagem</title>
   <meta name="description" content="Registro das lavagens do lava-rápido: foto da placa, leitura automática, data, hora e lavagem.">
   <meta name="robots" content="noindex, nofollow">
@@ -20,7 +20,7 @@
 </head>
 <body>
   <header class="topo">
-    <div class="marca"><span class="gota" aria-hidden="true"></span><span id="nome-app">Controle de Lavagem</span></div>
+    <div class="marca"><picture><source srcset="icons/logo-escura.webp" media="(prefers-color-scheme: dark)"><img class="logo" src="icons/logo-clara.webp" alt="Detalhe Perfeito" width="616" height="370"></picture><span id="nome-app">Controle de Lavagem</span></div>
     <button class="situacao" id="situacao" type="button" hidden>
       <span class="ponto" aria-hidden="true"></span><span id="situacao-texto">Online</span>
     </button>
@@ -29,6 +29,7 @@
   <main>
     <!-- ENTRAR -->
     <section class="tela" id="tela-entrar" hidden>
+      <picture><source srcset="icons/logo-escura.webp" media="(prefers-color-scheme: dark)"><img class="logo-grande" src="icons/logo-clara.webp" alt="" width="616" height="370"></picture>
       <h1>Entrar</h1>
       <p class="suave">Escolha seu nome e digite seu PIN.</p>
       <form id="form-entrar" class="cartao" autocomplete="off" novalidate>
@@ -132,7 +133,8 @@
   <div class="camera" id="camera" hidden>
     <video id="video" playsinline muted></video>
     <div class="mascara"><div class="moldura" id="moldura"></div></div>
-    <p class="camera-dica">Encaixe a placa dentro do retângulo. Longe? Use o zoom.</p>
+    <p class="camera-dica">Encaixe a placa dentro do retângulo. Longe? Use o zoom ou abra dois dedos na imagem.</p>
+    <span class="zoom-valor" id="zoom-valor" aria-live="polite">1,0x</span>
     <div class="zoom" id="zoom" hidden role="group" aria-label="Zoom da câmera"></div>
     <div class="camera-botoes">
       <button class="botao fantasma" type="button" id="btn-cancelar-camera">Cancelar</button>

@@ -1,6 +1,6 @@
 // Service worker: guarda o app no celular para abrir e funcionar sem internet.
 // Ao publicar uma versão nova, troque o número da VERSAO (ver docs/MANUTENCAO.md).
-const VERSAO = 'v1.4.1';
+const VERSAO = 'v1.4.2';
 const CACHE_APP = `app-${VERSAO}`;
 const CACHE_LEITOR = 'leitor-placa-v7'; // arquivos grandes do leitor; só muda se o Tesseract mudar
 
@@ -10,6 +10,7 @@ const APP = [
   'fonts/plus-jakarta-sans-latin-400-normal.woff2', 'fonts/plus-jakarta-sans-latin-600-normal.woff2',
   'fonts/plus-jakarta-sans-latin-700-normal.woff2', 'fonts/plus-jakarta-sans-latin-800-normal.woff2',
   'icons/icone-192.png', 'icons/icone-512.png', 'icons/icone-180.png',
+  'icons/logo-clara.webp', 'icons/logo-escura.webp',
 ];
 const LEITOR = ['vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js', 'vendor/tesseract/lang/eng.traineddata.gz'];
 

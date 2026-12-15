@@ -95,6 +95,16 @@ try {
     await page.waitForFunction(() => document.getElementById('video').videoWidth > 0, null, { timeout: 15000 });
     await page.waitForTimeout(800);
     await page.screenshot({ path: `${SAIDA}/camera.png` });
+    const botoesZoom = await page.$$eval('#zoom button', bs => bs.map(b => b.textContent.trim()));
+    const visivel = await page.$eval('#zoom', z => !z.hidden);
+    if (visivel) {
+      await page.click('#zoom button:last-child');
+      const z3 = await page.evaluate(() => [document.getElementById('zoom-valor').textContent, getComputedStyle(document.getElementById('video')).transform]);
+      ok('zoom vai até 3x (botões e zoom digital)', botoesZoom.at(-1) === '3x' && z3[0].startsWith('3') && z3[1] !== 'none', `${botoesZoom.join(' ')} · ${z3[0]} · ${z3[1]}`);
+      await page.click('#zoom button:first-child');
+    } else ok('zoom vai até 3x (botões e zoom digital)', false, 'botões de zoom escondidos');
+    const viewport = await page.$eval('meta[name=viewport]', m => m.content);
+    ok('pinça não aumenta o app inteiro', /user-scalable=no/.test(viewport) && /maximum-scale=1/.test(viewport));
     await page.click('#btn-capturar');
     await page.waitForSelector('#form-lavagem:not([hidden])');
     await page.waitForFunction(() => document.getElementById('lendo').hidden && document.getElementById('placa-dica').textContent !== 'Lendo a placa…', null, { timeout: 90000 });

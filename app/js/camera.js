@@ -19,17 +19,33 @@ export async function abrirCamera(video) {
   const pode = trilha?.getCapabilities?.() || {};
   // foco contínuo, quando o celular deixa escolher
   if (pode.focusMode?.includes('continuous')) trilha.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
-  // zoom da própria câmera (melhor que ampliar a foto depois): devolve até onde vai
-  return { zoomMax: pode.zoom?.max ? Math.min(pode.zoom.max, 5) : 0, zoomMin: pode.zoom?.min || 1 };
+  // zoom da própria câmera (melhor que ampliar a foto depois). Sem ele (ex.: iPhone),
+  // o zoom é digital: a imagem é ampliada na tela e o recorte acompanha.
+  zoomDaCamera = !!pode.zoom?.max && pode.zoom.max > 1;
+  zoomMin = zoomDaCamera ? Math.max(1, pode.zoom.min || 1) : 1;
+  zoomMaxCamera = zoomDaCamera ? pode.zoom.max : 1;
+  videoAtual = video;
+  video.style.transform = '';
+  return { zoomMin, zoomMax: ZOOM_MAX };
 }
 
-/** Aplica o zoom da câmera (1 = normal). */
+export const ZOOM_MAX = 3; // pedido dela: o zoom vai até 3x
+let zoomDaCamera = false, zoomMin = 1, zoomMaxCamera = 1, videoAtual = null;
+
+/** Aplica o zoom (1 a 3). Usa o zoom da câmera quando existe; senão amplia a imagem. */
 export function aplicarZoom(valor) {
-  const trilha = fluxo?.getVideoTracks()[0];
-  return trilha?.applyConstraints({ advanced: [{ zoom: valor }] }).catch(() => {});
+  const z = Math.min(ZOOM_MAX, Math.max(zoomMin, valor));
+  // a câmera faz o quanto consegue; o que faltar até 3x vira zoom digital
+  const naCamera = zoomDaCamera ? Math.min(z, zoomMaxCamera) : 1;
+  const digital = z / naCamera;
+  // digital: a moldura continua no mesmo lugar e o recorte é calculado pelo tamanho ampliado
+  if (videoAtual) videoAtual.style.transform = digital > 1.01 ? `scale(${digital})` : '';
+  if (!zoomDaCamera) return Promise.resolve();
+  return fluxo?.getVideoTracks()[0]?.applyConstraints({ advanced: [{ zoom: naCamera }] }).catch(() => {});
 }
 
 export function fecharCamera(video) {
+  if (video) video.style.transform = '';
   fluxo?.getTracks().forEach((t) => t.stop());
   fluxo = null;
   if (video) video.srcObject = null;

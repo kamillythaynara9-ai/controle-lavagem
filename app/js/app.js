@@ -1,11 +1,11 @@
 import { CONFIG } from './config.js';
 import { chamar, urlPlanilha, lerUrlDoEndereco, ErroRede, ErroServidor } from './api.js';
 import * as fila from './fila.js';
-import { abrirCamera, fecharCamera, capturar, deArquivo, aplicarZoom } from './camera.js';
+import { abrirCamera, fecharCamera, capturar, deArquivo, aplicarZoom, ZOOM_MAX } from './camera.js';
 import { lerPlaca, prepararLeitor } from './ocr.js';
 import { limpar, padraoDaPlaca, formatarPlaca } from './placa.js';
 
-const VERSAO = '1.4.1';
+const VERSAO = '1.4.2';
 const $ = (id) => document.getElementById(id);
 
 const CHAVE_SESSAO = 'lavagem.sessao';
@@ -160,8 +160,8 @@ $('btn-fotografar').addEventListener('click', async () => {
   cam.hidden = false;
   document.body.classList.add('sem-rolagem');
   try {
-    const { zoomMax, zoomMin } = await abrirCamera($('video'));
-    desenharZoom(zoomMin, zoomMax);
+    const { zoomMin } = await abrirCamera($('video'));
+    desenharZoom(zoomMin);
   } catch {
     fecharTelaCamera();
     // sem câmera ao vivo: abre a câmera normal do celular
@@ -169,25 +169,54 @@ $('btn-fotografar').addEventListener('click', async () => {
   }
 });
 
-/** Botões 1x, 2x, 3x… só quando a câmera do celular tem zoom. Lembra o último usado. */
-function desenharZoom(min, max) {
+/** Zoom da câmera: botões 1x, 2x, 3x e pinça com dois dedos em cima da imagem. Lembra o último usado. */
+let zoomAtual = 1;
+function desenharZoom(min) {
   const caixa = $('zoom');
-  const niveis = max >= 2 ? [1, 2, 3, 4].filter((z) => z >= min && z <= max) : [];
-  caixa.hidden = niveis.length < 2;
-  if (caixa.hidden) return;
-  const guardado = Number(localStorage.getItem('lavagem.zoom')) || 1;
-  const atualZ = niveis.includes(guardado) ? guardado : 1;
-  caixa.innerHTML = niveis.map((z) => `<button type="button" data-zoom="${z}" class="${z === atualZ ? 'ativo' : ''}" aria-pressed="${z === atualZ}">${z}x</button>`).join('');
-  if (atualZ !== 1) aplicarZoom(atualZ);
+  const niveis = [1, 2, 3].filter((z) => z >= min && z <= ZOOM_MAX);
+  caixa.hidden = false;
+  caixa.innerHTML = niveis.map((z) => `<button type="button" data-zoom="${z}">${z}x</button>`).join('');
+  definirZoom(Number(localStorage.getItem('lavagem.zoom')) || 1);
+}
+
+function definirZoom(z) {
+  zoomAtual = Math.min(ZOOM_MAX, Math.max(1, z));
+  aplicarZoom(zoomAtual);
+  localStorage.setItem('lavagem.zoom', String(Math.round(zoomAtual * 10) / 10));
+  for (const b of $('zoom').children) {
+    const sim = Math.abs(Number(b.dataset.zoom) - zoomAtual) < 0.25;
+    b.classList.toggle('ativo', sim);
+    b.setAttribute('aria-pressed', String(sim));
+  }
+  $('zoom-valor').textContent = `${zoomAtual.toFixed(1).replace('.', ',')}x`;
 }
 
 $('zoom').addEventListener('click', (e) => {
   const z = Number(e.target.dataset?.zoom);
-  if (!z) return;
-  aplicarZoom(z);
-  localStorage.setItem('lavagem.zoom', String(z));
-  for (const b of $('zoom').children) { const sim = Number(b.dataset.zoom) === z; b.classList.toggle('ativo', sim); b.setAttribute('aria-pressed', String(sim)); }
+  if (z) definirZoom(z);
 });
+
+// Pinça (dois dedos) só dentro da câmera: abre os dedos = aproxima.
+{
+  const dedos = new Map();
+  let inicio = null;
+  const distancia = () => { const [a, b] = [...dedos.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const cam = $('camera');
+  cam.addEventListener('pointerdown', (e) => {
+    dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (dedos.size === 2) inicio = { d: distancia(), z: zoomAtual };
+  });
+  cam.addEventListener('pointermove', (e) => {
+    if (!dedos.has(e.pointerId)) return;
+    dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (dedos.size === 2 && inicio?.d > 0) definirZoom(inicio.z * (distancia() / inicio.d));
+  });
+  const solta = (e) => { dedos.delete(e.pointerId); if (dedos.size < 2) inicio = null; };
+  cam.addEventListener('pointerup', solta);
+  cam.addEventListener('pointercancel', solta);
+}
+// iPhone: o Safari ignora "user-scalable=no"; isto impede o zoom de pinça da página.
+document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 function fecharTelaCamera() {
   fecharCamera($('video'));
