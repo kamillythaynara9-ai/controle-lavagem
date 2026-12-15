@@ -30,7 +30,7 @@
 - O app abre do cache (service worker) e grava no IndexedDB a cada lavagem salva.
 - A fila tenta de novo: ao salvar, quando a internet volta, ao abrir o app e a cada 60 s com o app aberto.
 - Reenvio nunca duplica (ID único conferido na planilha) e nunca apaga o que não foi confirmado.
-- Limite conhecido: o envio acontece com o app aberto (ou ao abrir de novo). Ele não envia com o app totalmente fechado.
+- Com o app fechado: no Android (Chrome), o service worker é acordado quando a internet volta e envia a fila (Background Sync). No iPhone isso não existe: envia ao abrir o app.
 
 ## Contrato do receptor (POST, corpo JSON em text/plain)
 | acao | entrada | saída |

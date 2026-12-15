@@ -5,7 +5,7 @@ import { abrirCamera, fecharCamera, capturar, deArquivo } from './camera.js';
 import { lerPlaca, prepararLeitor } from './ocr.js';
 import { limpar, padraoDaPlaca, formatarPlaca } from './placa.js';
 
-const VERSAO = '1.0.0';
+const VERSAO = '1.1.0';
 const $ = (id) => document.getElementById(id);
 
 const CHAVE_SESSAO = 'lavagem.sessao';
@@ -89,6 +89,7 @@ $('form-entrar').addEventListener('submit', async (e) => {
     const r = await chamar('entrar', { nome, pin });
     sessao = { token: r.token, nome: r.nome, expira: r.expira };
     localStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao));
+    fila.guardarAcesso({ token: sessao.token, url: urlPlanilha() }).catch(() => {});
     $('entrar-pin').value = '';
     // Pede ao navegador para não apagar a fila offline quando faltar espaço.
     navigator.storage?.persist?.().catch(() => {});
@@ -253,6 +254,7 @@ $('form-lavagem').addEventListener('submit', async (e) => {
       mini: atual.mini,
     });
     avisar(`Lavagem ${formatarPlaca(placa)} salva.`, 'ok');
+    fila.agendarEnvioNoFundo();
     limparFormulario();
     atualizarSituacao();
     sincronizar();
@@ -307,6 +309,7 @@ function sessaoVenceu() {
   // As lavagens da fila NÃO são apagadas; vão assim que alguém entrar de novo.
   sessao = null;
   localStorage.removeItem(CHAVE_SESSAO);
+  fila.guardarAcesso(null).catch(() => {});
   avisar('Sua sessão terminou. Entre de novo; nada foi perdido.', 'erro');
   telaEntrar();
 }
@@ -314,7 +317,7 @@ function sessaoVenceu() {
 $('btn-enviar').addEventListener('click', () => sincronizar(true));
 $('situacao').addEventListener('click', () => mostrarTela('tela-registros'));
 window.addEventListener('online', () => { atualizarSituacao(); sincronizar(); });
-window.addEventListener('offline', atualizarSituacao);
+window.addEventListener('offline', () => { atualizarSituacao(); fila.agendarEnvioNoFundo(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 setInterval(() => sincronizar(), 60000);
 
@@ -374,6 +377,7 @@ $('btn-sair').addEventListener('click', async () => {
   if (!confirm(msg)) return;
   if (navigator.onLine) await sincronizar();
   chamar('sair', { token: sessao?.token }).catch(() => {});
+  fila.guardarAcesso(null).catch(() => {});
   sessao = null;
   localStorage.removeItem(CHAVE_SESSAO);
   telaEntrar();
@@ -395,7 +399,10 @@ function iniciar() {
   $('nome-app').textContent = CONFIG.NOME_APP;
   $('versao').textContent = VERSAO;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (sessao?.token && (!sessao.expira || sessao.expira > Date.now())) entrouNoApp();
+  if (sessao?.token && (!sessao.expira || sessao.expira > Date.now())) {
+    fila.guardarAcesso({ token: sessao.token, url: urlPlanilha() }).catch(() => {});
+    entrouNoApp();
+  }
   else { sessao = null; telaEntrar(); }
 }
 

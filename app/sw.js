@@ -1,6 +1,6 @@
 // Service worker: guarda o app no celular para abrir e funcionar sem internet.
 // Ao publicar uma versão nova, troque o número da VERSAO (ver docs/MANUTENCAO.md).
-const VERSAO = 'v1.0.0';
+const VERSAO = 'v1.1.0';
 const CACHE_APP = `app-${VERSAO}`;
 const CACHE_LEITOR = 'leitor-placa-v7'; // arquivos grandes do leitor; só muda se o Tesseract mudar
 
@@ -57,4 +57,77 @@ async function primeiroRede(req) {
   const guardada = await cache.match(req, { ignoreSearch: true }) || (req.mode === 'navigate' && await cache.match('index.html'));
   if (guardada) return guardada;
   return rede;
+}
+
+// ------------------------------------------------------------ envio em segundo plano
+// Quando a internet volta, o Android acorda este código mesmo com o app fechado
+// e ele manda a fila. Mesmo contrato e mesmo ID: a planilha nunca duplica.
+self.addEventListener('sync', (e) => {
+  if (e.tag === 'enviar-lavagens') e.waitUntil(enviarDoFundo());
+});
+
+function abrirBanco() {
+  return new Promise((ok, falha) => {
+    const req = indexedDB.open('controle-lavagem', 2);
+    req.onupgradeneeded = (ev) => {
+      const db = req.result;
+      if (ev.oldVersion < 1) {
+        const loja = db.createObjectStore('registros', { keyPath: 'id' });
+        loja.createIndex('status', 'status');
+        loja.createIndex('criadoEm', 'criadoEm');
+      }
+      if (ev.oldVersion < 2) db.createObjectStore('config');
+    };
+    req.onsuccess = () => ok(req.result);
+    req.onerror = () => falha(req.error);
+  });
+}
+
+function pedido(db, loja, modo, fazer) {
+  return new Promise((ok, falha) => {
+    const tx = db.transaction(loja, modo);
+    const req = fazer(tx.objectStore(loja));
+    tx.oncomplete = () => ok(req?.result);
+    tx.onerror = () => falha(tx.error);
+  });
+}
+
+async function paraBase64(blob) {
+  if (!blob) return '';
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+async function enviarDoFundo() {
+  const db = await abrirBanco();
+  const acesso = await pedido(db, 'config', 'readonly', (l) => l.get('acesso'));
+  if (!acesso?.token || !acesso?.url) return;
+  const todos = (await pedido(db, 'registros', 'readonly', (l) => l.getAll()))
+    .filter((r) => r.status !== 'enviado')
+    .sort((a, b) => a.criadoEm.localeCompare(b.criadoEm));
+  for (const r of todos) {
+    const registro = {
+      id: r.id, placa: r.placa, placaLida: r.placaLida, corrigida: r.corrigida, criadoEm: r.criadoEm,
+      lavagens: r.lavagens, obs: r.obs, funcionario: r.funcionario,
+      foto: await paraBase64(r.foto), mini: await paraBase64(r.mini),
+    };
+    const resp = await fetch(acesso.url, { // sem internet: dá erro e o Android tenta de novo depois
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ acao: 'registrar', token: acesso.token, registro }), redirect: 'follow',
+    });
+    const json = await resp.json();
+    if (json.ok) {
+      const atual = await pedido(db, 'registros', 'readonly', (l) => l.get(r.id));
+      if (atual) await pedido(db, 'registros', 'readwrite', (l) => l.put({ ...atual, status: 'enviado', enviadoEm: new Date().toISOString(), foto: null, erro: '' }));
+    } else if (json.erro === 'dados_invalidos') {
+      const atual = await pedido(db, 'registros', 'readonly', (l) => l.get(r.id));
+      if (atual) await pedido(db, 'registros', 'readwrite', (l) => l.put({ ...atual, status: 'erro', erro: json.mensagem }));
+    } else if (json.erro === 'sessao') {
+      return; // precisa entrar de novo; a fila espera o app abrir
+    } else {
+      throw new Error(json.mensagem || 'falha'); // planilha ocupada: tenta de novo depois
+    }
+  }
 }

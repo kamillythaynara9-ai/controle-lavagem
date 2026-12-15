@@ -180,6 +180,30 @@ try {
     await ctx.close();
   }
 
+  if (modo === 'fundo' || modo === 'tudo') {
+    // Envio em segundo plano: salva sem internet, FECHA o app, internet volta e o
+    // service worker manda sozinho (simulamos o "acordar" do Android via CDP).
+    estado.linhas.length = 0;
+    const { ctx, page } = await novoCelular(browser);
+    await entrar(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await registrar(page, `${FOTOS}/04_GHJ3021.jpg`, 'Lavagem simples');
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('ServiceWorker.enable');
+    const reg = await new Promise((ok) => cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => { if (e.registrations[0]) ok(e.registrations[0]); }));
+    await page.goto('about:blank'); // app fechado
+    await ctx.setOffline(false);
+    await cdp.send('ServiceWorker.dispatchSyncEvent', { origin: BASE.slice(0, -1), registrationId: reg.registrationId, tag: 'enviar-lavagens', lastChance: false });
+    for (let i = 0; i < 30 && !estado.linhas.length; i++) await new Promise((r) => setTimeout(r, 500));
+    ok('app fechado: service worker envia sozinho quando a internet volta', estado.linhas.length === 1 && estado.linhas[0].placa === 'GHJ3021' && estado.linhas[0].fotoBytes > 1000, `${estado.linhas.length} linha(s)`);
+    await page.goto(BASE);
+    await page.waitForSelector('#tela-nova:not([hidden])');
+    await page.waitForFunction(() => document.getElementById('situacao-texto').textContent === 'Enviado', null, { timeout: 20000 });
+    ok('ao abrir de novo, nada duplicado e nada pendente', estado.linhas.length === 1, `${estado.linhas.length} linha(s)`);
+    await ctx.close();
+  }
+
   if (modo === 'telas' || modo === 'tudo') {
     for (const tema of ['light', 'dark']) for (const [w, h] of [[390, 844], [360, 780]]) {
       const { ctx, page } = await novoCelular(browser, { colorScheme: tema, viewport: { width: w, height: h } });

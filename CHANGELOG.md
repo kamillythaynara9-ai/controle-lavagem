@@ -1,5 +1,8 @@
 # Mudanças
 
+## 1.1.0 (15/12/2026)
+- Envio em segundo plano: no Android, a fila vai para a planilha quando a internet volta mesmo com o app fechado (Background Sync). No iPhone, envia ao abrir o app.
+
 ## 1.0.1 (15/12/2026)
 - Cadastro de funcionário pelo celular: PIN digitado na coluna C da aba Funcionários é protegido sozinho.
 - "Preparar a planilha" também funciona executado pelo editor do Apps Script (sem o menu).

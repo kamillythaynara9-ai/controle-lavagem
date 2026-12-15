@@ -15,12 +15,16 @@ let bancoAberto;
 function abrir() {
   if (bancoAberto) return bancoAberto;
   bancoAberto = new Promise((ok, falha) => {
-    const req = indexedDB.open(BANCO, 1);
-    req.onupgradeneeded = () => {
+    const req = indexedDB.open(BANCO, 2);
+    req.onupgradeneeded = (ev) => {
       const db = req.result;
-      const loja = db.createObjectStore(LOJA, { keyPath: 'id' });
-      loja.createIndex('status', 'status');
-      loja.createIndex('criadoEm', 'criadoEm');
+      if (ev.oldVersion < 1) {
+        const loja = db.createObjectStore(LOJA, { keyPath: 'id' });
+        loja.createIndex('status', 'status');
+        loja.createIndex('criadoEm', 'criadoEm');
+      }
+      // v2: sessão e endereço da planilha também no banco, para o envio em segundo plano (service worker)
+      if (ev.oldVersion < 2) db.createObjectStore('config');
     };
     req.onsuccess = () => ok(req.result);
     req.onerror = () => falha(req.error);
@@ -42,6 +46,29 @@ async function transacao(modo, fn) {
 }
 
 const pedir = (req) => new Promise((ok, falha) => { req.onsuccess = () => ok(req.result); req.onerror = () => falha(req.error); });
+
+/** Guarda (ou apaga, com null) o que o envio em segundo plano precisa: sessão e endereço da planilha. */
+export async function guardarAcesso(acesso) {
+  const db = await abrir();
+  await new Promise((ok, falha) => {
+    const tx = db.transaction('config', 'readwrite');
+    if (acesso) tx.objectStore('config').put(acesso, 'acesso');
+    else tx.objectStore('config').delete('acesso');
+    tx.oncomplete = ok;
+    tx.onerror = () => falha(tx.error);
+  });
+}
+
+/**
+ * Pede ao celular para mandar a fila sozinho quando a internet voltar, mesmo
+ * com o app fechado (Background Sync: Chrome/Android; no iPhone envia ao abrir o app).
+ */
+export async function agendarEnvioNoFundo() {
+  try {
+    const reg = await navigator.serviceWorker?.ready;
+    await reg?.sync?.register('enviar-lavagens');
+  } catch { /* navegador sem suporte: o app envia quando estiver aberto */ }
+}
 
 /** Grava um registro novo. Só volta quando está gravado de verdade no celular. */
 export function salvar(registro) {
