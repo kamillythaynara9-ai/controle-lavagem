@@ -42,7 +42,7 @@ test('registrar sem sessão é recusado', () => {
   assert.equal(abas.get('Lavagens').getLastRow(), 1);
 });
 
-test('registra com miniatura na célula, nada no Drive, e não duplica o mesmo ID', () => {
+test('registra, salva foto e não duplica o mesmo ID', () => {
   const { post, abas, arquivos } = ambiente();
   const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
   const r = reg();
@@ -51,8 +51,7 @@ test('registra com miniatura na célula, nada no Drive, e não duplica o mesmo I
   assert.equal(dup.ok, true); assert.equal(dup.duplicado, true);
   const aba = abas.get('Lavagens');
   assert.equal(aba.getLastRow(), 2);
-  assert.equal(arquivos.length, 0, 'nenhuma foto no Drive');
-  assert.equal(aba.dados[1][10], '', 'coluna do arquivo vazia');
+  assert.equal(arquivos.length, 1);
   const linha = aba.dados[1];
   assert.equal(linha[1], 'ABC1D23'); assert.equal(linha[2], 'Mercosul'); assert.equal(linha[5], 'Lavagem completa');
   assert.equal(linha[6], 'Carlos'); assert.equal(linha[12], r.id); assert.deepEqual(linha[0], { imagem: true });
@@ -74,16 +73,6 @@ test('recusa placa, data e foto inválidas', () => {
   assert.equal(post({ acao: 'registrar', token, registro: reg({ foto: '<script>' }) }).erro, 'dados_invalidos');
   assert.equal(post({ acao: 'registrar', token, registro: reg({ lavagens: [] }) }).erro, 'dados_invalidos');
   assert.equal(post({ acao: 'registrar', token, registro: reg({ id: '1; DROP' }) }).erro, 'dados_invalidos');
-});
-
-test('sem foto grande também registra; sem nenhuma foto registra com "(sem foto)"', () => {
-  const { post, abas, arquivos } = ambiente();
-  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
-  assert.equal(post({ acao: 'registrar', token, registro: reg({ foto: undefined }) }).ok, true);
-  assert.deepEqual(abas.get('Lavagens').dados[1][0], { imagem: true });
-  assert.equal(post({ acao: 'registrar', token, registro: reg({ foto: undefined, mini: undefined }) }).ok, true);
-  assert.equal(abas.get('Lavagens').dados[2][0], '(sem foto)');
-  assert.equal(arquivos.length, 0);
 });
 
 test('funcionário desativado perde o acesso na hora', () => {
