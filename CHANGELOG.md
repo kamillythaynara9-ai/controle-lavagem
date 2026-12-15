@@ -1,5 +1,8 @@
 # Mudanças
 
+## 1.4.1 (15/12/2026)
+- Botão grande "Tirar a foto de novo" logo abaixo da foto (antes era um link pequeno), e a foto da placa aparece maior para conferir se ficou tremida.
+
 ## 1.4.0 (15/12/2026): placa de longe
 - Leitor acha placa pequena no meio da foto pelas letras (bordas verticais), inclusive placa clara em carro claro, e lê de novo o pedaço aumentado. Teste de longe: 3x 7/10 → 10/10; 5x 4/10 → 10/10; de perto continua 10/10.
 - Câmera pede até 4K, foco contínuo e mostra botões de zoom 1x/2x/3x/4x quando o celular tem zoom (lembra o último usado).
