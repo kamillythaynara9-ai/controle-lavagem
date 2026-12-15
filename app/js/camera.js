@@ -81,8 +81,24 @@ export async function deArquivo(arquivo) {
   return montar(inteira, recorte, true);
 }
 
+/** Miniatura da planilha: sempre do mesmo tamanho (300x150), com a placa
+ *  inteira centralizada sobre fundo branco, para a coluna ficar padronizada. */
+function miniaturaPadrao(recorte) {
+  const L = 300, A = 150;
+  const c = document.createElement('canvas');
+  c.width = L; c.height = A;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, L, A);
+  const esc = Math.min(L / recorte.width, A / recorte.height);
+  const w = recorte.width * esc, h = recorte.height * esc;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(recorte, (L - w) / 2, (A - h) / 2, w, h);
+  return c;
+}
+
 async function montar(inteira, recorte, semMoldura = false) {
-  const mini = canvasDe(recorte, 0, 0, recorte.width, recorte.height, 320);
+  const mini = miniaturaPadrao(recorte);
   return {
     foto: await paraBlob(inteira, 0.82),
     mini: await paraBlob(mini, 0.75),

@@ -1,5 +1,8 @@
 # Mudanças
 
+## 1.2.1 (15/12/2026)
+- Miniatura da placa na planilha sempre do mesmo tamanho (retângulo 2:1, placa inteira centralizada), coluna da foto mais larga (140 px) e linhas com 70 px. O número da placa fica na coluna do lado.
+
 ## 1.2.0 (15/12/2026)
 - PIN digitado num teclado do próprio app (não é mais campo de senha): o celular e o gerenciador de senhas não oferecem guardar nem preencher o PIN. O PIN só fica na memória enquanto é digitado e some depois de entrar ou errar.
 - Conta continua conectada ao fechar o app ou desligar o celular, até tocar em "Sair".

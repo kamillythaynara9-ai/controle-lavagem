@@ -295,7 +295,8 @@ function colocarMiniatura_(aba, n, r) {
         .setSourceUrl('data:image/jpeg;base64,' + r.mini)
         .setAltTextTitle('Placa ' + r.placa).build();
       celula.setValue(img);
-      aba.setRowHeight(n, 64);
+      if (aba.getColumnWidth(COL.FOTO) < 140) aba.setColumnWidth(COL.FOTO, 140);
+      aba.setRowHeight(n, 70); // todas as linhas com a mesma altura: miniaturas do mesmo tamanho
       return;
     } catch (e) {
       console.warn('Miniatura não entrou na célula: ' + e.message);
@@ -324,7 +325,7 @@ function configurar() {
   ss.setSpreadsheetLocale('pt_BR');
 
   var lav = prepararAba_(ABA_LAVAGENS, CAB_LAVAGENS);
-  [110, 100, 90, 95, 60, 220, 130, 220, 120, 110, 100, 150, 120]
+  [140, 100, 90, 95, 60, 220, 130, 220, 120, 110, 100, 150, 120]
     .forEach(function (w, i) { lav.setColumnWidth(i + 1, w); });
   lav.getRange('B:B').setFontWeight('bold').setFontFamily('Roboto Mono');
 

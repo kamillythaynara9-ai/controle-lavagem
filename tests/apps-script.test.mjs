@@ -29,7 +29,7 @@ function ambiente() {
     getRange(a, b, c, d) { if (typeof a === 'string') return new Faixa(this, 1, 1); return new Faixa(this, a, b, c, d); }
     appendRow(l) { this.dados.push([...l]); }
     deleteRow(n) { this.dados.splice(n - 1, 1); }
-    setRowHeight() {} setFrozenRows() {} setColumnWidth() {} hideColumns() {}
+    setRowHeight() {} setFrozenRows() {} setColumnWidth() {} getColumnWidth() { return 110; } hideColumns() {}
   }
   const ss = { getSheetByName: (n) => abas.get(n) || null, insertSheet: (n) => { const a = new Aba(n); abas.set(n, a); return a; },
     setSpreadsheetTimeZone() {}, setSpreadsheetLocale() {}, getSheets: () => [...abas.values()], deleteSheet() {} };
