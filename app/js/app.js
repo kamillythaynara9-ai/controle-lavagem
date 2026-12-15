@@ -5,7 +5,7 @@ import { abrirCamera, fecharCamera, capturar, deArquivo } from './camera.js';
 import { lerPlaca, prepararLeitor } from './ocr.js';
 import { limpar, padraoDaPlaca, formatarPlaca } from './placa.js';
 
-const VERSAO = '1.1.0';
+const VERSAO = '1.1.1';
 const $ = (id) => document.getElementById(id);
 
 const CHAVE_SESSAO = 'lavagem.sessao';
