@@ -389,7 +389,9 @@ function onEdit(e) {
 }
 
 function avisar_(msg) {
-  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { console.log(msg); } // no editor não há tela para o alerta
+  // Aviso que some sozinho (não trava a execução esperando um "OK" que ninguém vê no celular).
+  console.log(msg);
+  try { SpreadsheetApp.getActiveSpreadsheet().toast(msg, 'Lava-rápido', 15); } catch (e) { /* sem planilha aberta */ }
 }
 
 function adicionarFuncionario() {
