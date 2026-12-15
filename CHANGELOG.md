@@ -1,5 +1,10 @@
 # Mudanças
 
+## 1.2.0 (15/12/2026)
+- PIN digitado num teclado do próprio app (não é mais campo de senha): o celular e o gerenciador de senhas não oferecem guardar nem preencher o PIN. O PIN só fica na memória enquanto é digitado e some depois de entrar ou errar.
+- Conta continua conectada ao fechar o app ou desligar o celular, até tocar em "Sair".
+- Apps Script: sessão deslizante (cada uso renova a validade para 30 dias; 30 dias sem uso desconecta). Precisa colar o Codigo.gs novo e publicar nova versão da implantação.
+
 ## 1.1.0 (15/12/2026)
 - Envio em segundo plano: no Android, a fila vai para a planilha quando a internet volta mesmo com o app fechado (Background Sync). No iPhone, envia ao abrir o app.
 

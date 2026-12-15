@@ -208,6 +208,18 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
 .toast.ok { background: var(--ok); }
 .toast.erro { background: var(--erro); }
 
+/* PIN: teclado próprio (sem campo de senha, o celular não guarda o PIN) */
+.rotulo-pin { font-weight: 700; font-size: 15px; }
+.pin-pontos { display: flex; justify-content: center; gap: 14px; padding: 6px 0 2px; }
+.pin-pontos span { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--suave); }
+.pin-pontos span.cheio { background: var(--marca); border-color: var(--marca); }
+.teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.teclado button { min-height: 56px; font: inherit; font-size: 22px; font-weight: 700; border-radius: 14px;
+  border: 1px solid var(--borda); background: var(--cartao); color: var(--texto); cursor: pointer;
+  -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.teclado button[data-acao="limpar"] { font-size: 15px; font-weight: 600; }
+.teclado button:active { transform: scale(.96); }
+
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;

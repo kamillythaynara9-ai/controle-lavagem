@@ -6,6 +6,8 @@ O que foi feito, o que foi conferido e o que fica de risco. Nada aqui é garanti
 - **Sem chave secreta no site.** O app só conhece o endereço público do receptor; o que protege é o login.
 - **Login nome + PIN conferido no servidor** (Apps Script), nunca só na tela.
 - **PIN guardado só como hash SHA-256 com sal** (coluna escondida na aba Funcionários). Ninguém lê o PIN.
+- **PIN nunca é guardado no celular:** é digitado num teclado do próprio app (não existe campo de senha), então o navegador não oferece "salvar senha". Fica só na memória enquanto é digitado e é apagado logo depois.
+- **Sessão:** o celular guarda só um token aleatório (a planilha guarda só o hash dele). A conta fica conectada até "Sair"; cada uso renova a validade para 30 dias e 30 dias sem uso desconecta. Desativar o funcionário na planilha corta o acesso na hora. Cuidado: quem pegar o celular desbloqueado já entra conectado; por isso cada lavador usa o próprio celular com bloqueio de tela.
 - **Limite de tentativas:** 5 PINs errados bloqueiam aquele nome por 15 minutos.
 - **Sessão** com token aleatório de 72 caracteres, guardado no servidor só como hash, vale 30 dias.
   Funcionário desativado ou excluído perde o acesso na hora. Menu "Desconectar todos os celulares".

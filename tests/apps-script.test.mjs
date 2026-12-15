@@ -179,3 +179,18 @@ test('erro inesperado não vaza detalhes', () => {
   const r = JSON.parse(g.doPost({ postData: { contents: '{quebrado' } }).texto);
   assert.equal(r.erro, 'falha_servidor');
 });
+
+test('sessão deslizante: usar o app renova a validade para 30 dias', () => {
+  const { post, props } = ambiente();
+  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
+  const chave = [...props.keys()].find((k) => k.startsWith('sess_'));
+  const dia = 24 * 60 * 60 * 1000;
+  // Faz de conta que já se passaram 20 dias desde o login.
+  const s = JSON.parse(props.get(chave)); s.exp = Date.now() + 10 * dia; props.set(chave, JSON.stringify(s));
+  assert.equal(post({ acao: 'registrar', token, registro: reg() }).ok, true);
+  const depois = JSON.parse(props.get(chave)).exp;
+  assert.ok(depois > Date.now() + 29 * dia, 'validade renovada');
+  // Vencida (30 dias sem uso) não volta.
+  const v = JSON.parse(props.get(chave)); v.exp = Date.now() - 1000; props.set(chave, JSON.stringify(v));
+  assert.equal(post({ acao: 'registrar', token, registro: reg() }).erro, 'sessao');
+});

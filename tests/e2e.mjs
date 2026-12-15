@@ -32,11 +32,15 @@ async function novoCelular(browser, opcoes = {}) {
   return { ctx, page };
 }
 
+async function digitarPin(page, pin) {
+  for (const n of pin) await page.click(`#teclado button[data-n="${n}"]`);
+}
+
 async function entrar(page, nome = 'Carlos', pin = '1234') {
   await page.goto(BASE);
   await page.waitForSelector('#entrar-nome option:nth-child(2)', { state: 'attached' });
   await page.selectOption('#entrar-nome', nome);
-  await page.fill('#entrar-pin', pin);
+  await digitarPin(page, pin);
   await page.click('#entrar-botao');
   await page.waitForSelector('#tela-nova:not([hidden])');
   await page.waitForSelector('#opcoes-lavagem .opcao', { state: 'attached' });
@@ -169,13 +173,27 @@ try {
     await p2.goto(BASE);
     await p2.waitForSelector('#entrar-nome option:nth-child(2)', { state: 'attached' });
     await p2.selectOption('#entrar-nome', 'Ana');
-    await p2.fill('#entrar-pin', '0000');
+    ok('não existe campo de senha (celular não oferece guardar o PIN)',
+      (await p2.locator('input[type=password], input[autocomplete*=password]').count()) === 0);
+    await digitarPin(p2, '0000');
     await p2.click('#entrar-botao');
     await p2.waitForFunction(() => document.getElementById('entrar-erro').textContent.length > 0);
     ok('PIN errado não entra', await p2.isVisible('#tela-entrar'), await p2.textContent('#entrar-erro'));
-    await p2.fill('#entrar-pin', '12ab34');
-    ok('PIN só aceita números', (await p2.inputValue('#entrar-pin')) === '1234');
+    ok('PIN some da tela depois de errar', (await p2.locator('#pin-pontos .cheio').count()) === 0);
+    await digitarPin(p2, '1234567');
+    ok('PIN aceita no máximo 6 números', (await p2.locator('#pin-pontos .cheio').count()) === 6);
+    await p2.click('#teclado [data-acao="apagar"]');
+    ok('botão apagar tira um número', (await p2.locator('#pin-pontos .cheio').count()) === 5);
+    const salvoNoCelular = await p2.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage));
+    ok('PIN não fica guardado no celular', !/123456|12345/.test(salvoNoCelular));
     await c2.close();
+
+    // 10) conta continua conectada ao fechar e abrir o app de novo
+    const p3 = await ctx.newPage();
+    await page.close();
+    await p3.goto(BASE);
+    await p3.waitForSelector('#tela-nova:not([hidden])', { timeout: 10000 }).catch(() => {});
+    ok('conta continua conectada depois de fechar o app', await p3.isVisible('#tela-nova'));
     ok('sem erros no console (fluxo)', page.erros.length === 0, page.erros.join(' | '));
     await ctx.close();
   }

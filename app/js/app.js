@@ -5,7 +5,7 @@ import { abrirCamera, fecharCamera, capturar, deArquivo } from './camera.js';
 import { lerPlaca, prepararLeitor } from './ocr.js';
 import { limpar, padraoDaPlaca, formatarPlaca } from './placa.js';
 
-const VERSAO = '1.1.1';
+const VERSAO = '1.2.0';
 const $ = (id) => document.getElementById(id);
 
 const CHAVE_SESSAO = 'lavagem.sessao';
@@ -57,6 +57,7 @@ async function telaEntrar() {
   $('abas').hidden = true;
   $('situacao').hidden = true;
   mostrarTela('tela-entrar');
+  esquecerPin();
   const sel = $('entrar-nome');
   if (!urlPlanilha()) {
     sel.innerHTML = '<option value="">App ainda não ligado à planilha</option>';
@@ -74,12 +75,28 @@ async function telaEntrar() {
   }
 }
 
-$('entrar-pin').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); });
+// PIN digitado num teclado próprio do app: não existe campo de senha, então
+// o celular e o gerenciador de senhas não oferecem guardar nem preencher o PIN.
+// Ele fica só na memória enquanto a pessoa digita e é apagado em seguida.
+let pinDigitado = '';
+function desenharPin() {
+  [...$('pin-pontos').children].forEach((p, i) => p.classList.toggle('cheio', i < pinDigitado.length));
+  $('pin-pontos').setAttribute('aria-label', `${pinDigitado.length} números digitados`);
+}
+function esquecerPin() { pinDigitado = ''; desenharPin(); }
+$('teclado').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.n !== undefined) { if (pinDigitado.length < 6) pinDigitado += b.dataset.n; }
+  else if (b.dataset.acao === 'apagar') pinDigitado = pinDigitado.slice(0, -1);
+  else if (b.dataset.acao === 'limpar') pinDigitado = '';
+  desenharPin();
+});
 
 $('form-entrar').addEventListener('submit', async (e) => {
   e.preventDefault();
   const nome = $('entrar-nome').value;
-  const pin = $('entrar-pin').value;
+  const pin = pinDigitado;
   $('entrar-erro').textContent = '';
   if (!nome) { $('entrar-erro').textContent = 'Escolha seu nome.'; return; }
   if (!/^\d{4,6}$/.test(pin)) { $('entrar-erro').textContent = 'O PIN tem de 4 a 6 números.'; return; }
@@ -90,11 +107,12 @@ $('form-entrar').addEventListener('submit', async (e) => {
     sessao = { token: r.token, nome: r.nome, expira: r.expira };
     localStorage.setItem(CHAVE_SESSAO, JSON.stringify(sessao));
     fila.guardarAcesso({ token: sessao.token, url: urlPlanilha() }).catch(() => {});
-    $('entrar-pin').value = '';
+    esquecerPin();
     // Pede ao navegador para não apagar a fila offline quando faltar espaço.
     navigator.storage?.persist?.().catch(() => {});
     entrouNoApp();
   } catch (err) {
+    esquecerPin();
     $('entrar-erro').textContent = err instanceof ErroRede ? 'Sem internet. Tente de novo.' : err.message;
   } finally {
     botao.disabled = false; botao.textContent = 'Entrar';
@@ -399,7 +417,9 @@ function iniciar() {
   $('nome-app').textContent = CONFIG.NOME_APP;
   $('versao').textContent = VERSAO;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (sessao?.token && (!sessao.expira || sessao.expira > Date.now())) {
+  // A conta fica conectada até a pessoa tocar em "Sair". Quem decide se a
+  // sessão ainda vale é a planilha (servidor), que renova a validade a cada uso.
+  if (sessao?.token) {
     fila.guardarAcesso({ token: sessao.token, url: urlPlanilha() }).catch(() => {});
     entrouNoApp();
   }

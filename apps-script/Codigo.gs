@@ -201,6 +201,13 @@ function sessao_(token) {
   if (s.exp < Date.now()) { props.deleteProperty(chave); return null; }
   var func = encontrarFuncionario_(s.nome);
   if (!func || !func.ativo) return null; // desativado ou excluído: perde o acesso na hora
+  // Sessão deslizante: enquanto o app é usado, a validade volta a 30 dias.
+  // Assim a conta fica conectada; só cai se ficar 30 dias sem uso ou se tocar em Sair.
+  var dia = 24 * 60 * 60 * 1000;
+  if (s.exp - Date.now() < 29 * dia) {
+    s.exp = Date.now() + 30 * dia;
+    props.setProperty(chave, JSON.stringify(s));
+  }
   return s;
 }
 

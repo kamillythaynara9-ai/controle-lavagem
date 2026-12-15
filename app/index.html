@@ -34,8 +34,14 @@
       <form id="form-entrar" class="cartao" autocomplete="off" novalidate>
         <label for="entrar-nome">Seu nome</label>
         <select id="entrar-nome" required><option value="">Carregando…</option></select>
-        <label for="entrar-pin">PIN</label>
-        <input id="entrar-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" required placeholder="4 a 6 números">
+        <span class="rotulo-pin" id="rotulo-pin">PIN</span>
+        <div class="pin-pontos" id="pin-pontos" role="status" aria-labelledby="rotulo-pin" aria-live="polite"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="teclado" id="teclado" aria-label="Teclado do PIN">
+          <button type="button" data-n="1">1</button><button type="button" data-n="2">2</button><button type="button" data-n="3">3</button>
+          <button type="button" data-n="4">4</button><button type="button" data-n="5">5</button><button type="button" data-n="6">6</button>
+          <button type="button" data-n="7">7</button><button type="button" data-n="8">8</button><button type="button" data-n="9">9</button>
+          <button type="button" data-acao="limpar" aria-label="Limpar PIN">Limpar</button><button type="button" data-n="0">0</button><button type="button" data-acao="apagar" aria-label="Apagar último número">⌫</button>
+        </div>
         <p class="erro" id="entrar-erro" role="alert"></p>
         <button class="botao principal" type="submit" id="entrar-botao">Entrar</button>
       </form>
