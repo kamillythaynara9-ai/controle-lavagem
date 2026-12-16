@@ -7,7 +7,6 @@ Cada mês tem a sua aba, com nome "MM - Mês AAAA" (ex.: "01 - Janeiro 2027"), e
 |---|---|
 | Foto da placa | Miniatura do recorte da placa, dentro da célula |
 | Placa | Sem hífen (ABC1234 ou ABC1D23), já conferida pelo lavador |
-| Padrão | Mercosul ou Antiga |
 | Data / Hora | Momento da foto (relógio do celular), fuso de São Paulo |
 | Lavagem | Uma ou mais, separadas por " + " |
 | Funcionário | Quem estava conectado no celular |
@@ -29,4 +28,4 @@ Pode filtrar, ordenar, colorir e criar abas de resumo à vontade. **Não renomei
 **Lava-rápido** para adicionar, trocar PIN ou excluir. Para bloquear sem excluir, mude Ativo para NÃO.
 
 ## Medir o acerto do leitor
-Porcentagem de leituras certas: `=1-CONT.SE('12 - Dezembro 2026'!J:J;"Sim")/(CONT.VALORES('12 - Dezembro 2026'!J:J)-1)` (troque pelo nome da aba do mês)
+Porcentagem de leituras certas: `=1-CONT.SE('12 - Dezembro 2026'!I:I;"Sim")/(CONT.VALORES('12 - Dezembro 2026'!I:I)-1)` (troque pelo nome da aba do mês)

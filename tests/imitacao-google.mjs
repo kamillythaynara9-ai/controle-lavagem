@@ -15,6 +15,7 @@ export function ambiente(opcoes = {}) {
     getValues() { return Array.from({ length: this.nr }, (_, i) => Array.from({ length: this.nc }, (_, j) => this.aba.celula(this.r + i, this.c + j))); }
     setValues(v) { v.forEach((l, i) => l.forEach((x, j) => this.aba.def(this.r + i, this.c + j, x))); return this; }
     setValue(x) { this.aba.def(this.r, this.c, x); return this; }
+    getValue() { return this.aba.celula(this.r, this.c); }
     setNumberFormat() { return this; } setFontWeight() { return this; } setFontFamily() { return this; } setBackground() { return this; } setFontColor() { return this; } setDataValidation() { return this; }
     setRichTextValue(v) { this.aba.def(this.r, this.c, v); return this; }
     createTextFinder(t) { const self = this; return { matchEntireCell() { return this; }, findNext() { return self.getValues().flat().some((x) => String(x) === t) ? {} : null; } }; }
@@ -27,6 +28,7 @@ export function ambiente(opcoes = {}) {
     getRange(a, b, c, d) { if (typeof a === 'string') return new Faixa(this, 1, 1); return new Faixa(this, a, b, c, d); }
     appendRow(l) { this.dados.push([...l]); }
     deleteRow(n) { this.dados.splice(n - 1, 1); }
+    deleteColumn(i) { this.dados.forEach((l) => l.splice(i - 1, 1)); this.maxCol = (this.maxCol ?? 26) - 1; }
     getMaxColumns() { return this.maxCol ?? 26; } deleteColumns(i, n) { this.maxCol = (this.maxCol ?? 26) - n; }
     getName() { return this.nome; }
     setName(n) { if (abas.has(n)) throw new Error('Aba já existe: ' + n); abas.delete(this.nome); this.nome = n; abas.set(n, this); return this; }

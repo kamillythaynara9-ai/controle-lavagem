@@ -57,8 +57,8 @@ test('registra, salva foto e não duplica o mesmo ID', () => {
   assert.equal(aba.getLastRow(), 2);
   assert.equal(arquivos.length, 1);
   const linha = aba.dados[1];
-  assert.equal(linha[1], 'ABC1D23'); assert.equal(linha[2], 'Mercosul'); assert.equal(linha[5], 'Lavagem completa');
-  assert.equal(linha[6], 'Carlos'); assert.equal(linha[12], r.id); assert.deepEqual(linha[0], { imagem: true });
+  assert.equal(linha[1], 'ABC1D23'); assert.equal(linha.length, 12, 'sem a coluna Padrão'); assert.equal(linha[4], 'Lavagem completa');
+  assert.equal(linha[5], 'Carlos'); assert.equal(linha[11], r.id); assert.deepEqual(linha[0], { imagem: true });
 });
 
 test('texto que parece fórmula vira texto', () => {
@@ -66,7 +66,7 @@ test('texto que parece fórmula vira texto', () => {
   const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
   post({ acao: 'registrar', token, registro: reg({ obs: '=IMPORTXML("http://x")', lavagens: ['+cmd'] }) });
   const l = abaLavagens(abas).dados[1];
-  assert.equal(l[7], "'=IMPORTXML(\"http://x\")"); assert.equal(l[5], "'+cmd");
+  assert.equal(l[6], "'=IMPORTXML(\"http://x\")"); assert.equal(l[4], "'+cmd");
 });
 
 test('recusa placa, data e foto inválidas', () => {
@@ -140,11 +140,11 @@ test('planilha ocupada: responde "ocupado" sem gravar (o app tenta de novo)', ()
   assert.equal(abaLavagens(abas).getLastRow(), 1);
 });
 
-test('apaga as 13 colunas vazias da aba Lavagens (cabe o dobro de lavagens)', () => {
+test('apaga as 14 colunas vazias da aba Lavagens (cabe o dobro de lavagens)', () => {
   const { post, abas } = ambiente();
   const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
   post({ acao: 'registrar', token, registro: reg() });
-  assert.equal(abaLavagens(abas).getMaxColumns(), 13);
+  assert.equal(abaLavagens(abas).getMaxColumns(), 12);
 });
 
 test('lavagem no nome de outro funcionário aparece com quem enviou de verdade', () => {
@@ -155,9 +155,9 @@ test('lavagem no nome de outro funcionário aparece com quem enviou de verdade',
   post({ acao: 'registrar', token, registro: reg({ funcionario: 'Inventado' }) });
   post({ acao: 'registrar', token, registro: reg({ funcionario: '<script>alert(1)</script>' }) });
   const d = abaLavagens(abas).dados;
-  assert.equal(d[1][6], 'Ana (enviado por Carlos)');
-  assert.equal(d[2][6], 'Carlos');
-  assert.equal(d[3][6], 'Carlos');
+  assert.equal(d[1][5], 'Ana (enviado por Carlos)');
+  assert.equal(d[2][5], 'Carlos');
+  assert.equal(d[3][5], 'Carlos');
 });
 
 test('dados maliciosos: script, fórmula, texto gigante e tipos errados não quebram nada', () => {
@@ -166,7 +166,7 @@ test('dados maliciosos: script, fórmula, texto gigante e tipos errados não que
   const r1 = post({ acao: 'registrar', token, registro: reg({ obs: '=IMPORTXML("http://mal")' + 'x'.repeat(5000), lavagens: ['<img src=x onerror=alert(1)>'] }) });
   assert.equal(r1.ok, true);
   const linha = abaLavagens(abas).dados[1];
-  assert.ok(String(linha[7]).length <= 302 && !String(linha[7]).startsWith('='), 'obs cortada e sem fórmula');
+  assert.ok(String(linha[6]).length <= 302 && !String(linha[6]).startsWith('='), 'obs cortada e sem fórmula');
   for (const ruim of [null, 5, 'texto', [], { id: 'x' }, reg({ placa: '' }), reg({ lavagens: 'Lavagem' }), reg({ foto: 'não é base64!' }),
     reg({ criadoEm: '2020-01-01' }), reg({ criadoEm: '3000-01-01' }), reg({ id: '../../etc' })]) {
     const r = post({ acao: 'registrar', token, registro: ruim });
@@ -185,15 +185,18 @@ test('separa por mês: aba antiga vira a do mês, mês novo cria aba nova na ord
   const mesPassado = new Date(agora.getFullYear(), agora.getMonth() - 1, 15, 12);
   // aba antiga "Lavagens" com uma lavagem do mês passado (como na planilha real)
   const antiga = abas.get('Lavagens');
+  antiga.dados[0].splice(2, 0, 'Padrão'); // aba antiga ainda com a coluna C "Padrão"
   antiga.appendRow(['img', 'AAA1A11', 'Mercosul', mesPassado, mesPassado, 'Simples', 'Carlos', '', '', 'Não', '', mesPassado, 'id-antigo']);
   const r = reg();
   assert.equal(post({ acao: 'registrar', token, registro: r }).ok, true);
   const nomePassado = g.nomeAbaMes_(mesPassado), nomeAtual = g.nomeAbaMes_(agora);
   assert.ok(!abas.has('Lavagens'), 'aba antiga foi renomeada');
-  assert.equal(abas.get(nomePassado).dados[1][12], 'id-antigo', 'dados antigos intactos na aba do mês deles');
-  assert.equal(abas.get(nomeAtual).dados[1][12], r.id, 'lavagem nova na aba do mês atual');
+  assert.equal(abas.get(nomePassado).dados[1][11], 'id-antigo', 'dados antigos intactos na aba do mês deles');
+  assert.equal(abas.get(nomePassado).dados[0][2], 'Data', 'coluna Padrão saiu da aba antiga');
+  assert.equal(abas.get(nomePassado).dados[1][1], 'AAA1A11');
+  assert.equal(abas.get(nomeAtual).dados[1][11], r.id, 'lavagem nova na aba do mês atual');
   assert.equal(abas.get(nomeAtual).dados[0][1], 'Placa', 'aba nova com cabeçalho');
-  assert.equal(abas.get(nomeAtual).getMaxColumns(), 13);
+  assert.equal(abas.get(nomeAtual).getMaxColumns(), 12);
   const nomes = ordem.map((a) => a.nome);
   assert.ok(nomes.indexOf(nomePassado) < nomes.indexOf(nomeAtual), 'meses em ordem');
   // reenvio não duplica
@@ -209,7 +212,7 @@ test('lavagem do mês passado que chega atrasada vai para a aba do mês dela', (
   const antes = new Date(agora.getFullYear(), agora.getMonth() - 1, 28, 12);
   const r = reg({ criadoEm: antes.toISOString() });
   assert.equal(post({ acao: 'registrar', token, registro: r }).ok, true);
-  assert.equal(abas.get(g.nomeAbaMes_(antes)).dados[1][12], r.id);
+  assert.equal(abas.get(g.nomeAbaMes_(antes)).dados[1][11], r.id);
   assert.equal(abas.get(g.nomeAbaMes_(agora)).getLastRow(), 2);
 });
 

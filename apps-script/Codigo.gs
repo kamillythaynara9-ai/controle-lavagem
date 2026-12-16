@@ -22,10 +22,11 @@ var ABA_TIPOS = 'Tipos de lavagem';
 var ABA_FUNC = 'Funcionários';
 var FUSO = 'America/Sao_Paulo';
 
-var CAB_LAVAGENS = ['Foto da placa', 'Placa', 'Padrão', 'Data', 'Hora', 'Lavagem', 'Funcionário',
+// Sem a coluna "Padrão" (16/12/2026: as placas são todas Mercosul, a dona pediu para tirar).
+var CAB_LAVAGENS = ['Foto da placa', 'Placa', 'Data', 'Hora', 'Lavagem', 'Funcionário',
   'Observação', 'Placa lida pelo app', 'Corrigida à mão?', 'Foto (arquivo)', 'Recebido em', 'ID'];
-var COL = { FOTO: 1, PLACA: 2, PADRAO: 3, DATA: 4, HORA: 5, LAVAGEM: 6, FUNC: 7, OBS: 8,
-  LIDA: 9, CORRIGIDA: 10, ARQUIVO: 11, RECEBIDO: 12, ID: 13 };
+var COL = { FOTO: 1, PLACA: 2, DATA: 3, HORA: 4, LAVAGEM: 5, FUNC: 6, OBS: 7,
+  LIDA: 8, CORRIGIDA: 9, ARQUIVO: 10, RECEBIDO: 11, ID: 12 };
 
 var CAB_FUNC = ['Nome', 'Ativo', 'PIN (digite aqui: ele se esconde sozinho)', 'Criado em', 'PIN protegido (não mexer)', 'Sal (não mexer)'];
 var PIN_ESCONDIDO = '•••• protegido';
@@ -152,11 +153,12 @@ function acaoRegistrar_(corpo) {
   }
   try {
     aba = abaDoMes_(quando, true);
+    tirarColunaPadrao_(aba);
     garantirColunas_(aba);
     if (idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
 
     var linha = [
-      '', r.placa, r.padrao, quando, quando, texto_(r.lavagens.join(' + ')), texto_(nomeFunc),
+      '', r.placa, quando, quando, texto_(r.lavagens.join(' + ')), texto_(nomeFunc),
       texto_(r.obs), r.placaLida, r.corrigida ? 'Sim' : 'Não', '', new Date(), r.id
     ];
     var n = aba.getLastRow() + 1;
@@ -532,6 +534,7 @@ function separarAbaAntiga_(nomeProcurado) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var antiga = ss.getSheetByName(ABA_LAVAGENS);
   if (!antiga) return null;
+  tirarColunaPadrao_(antiga);
   var nomes = {};
   if (antiga.getLastRow() >= 2) {
     antiga.getRange(2, COL.DATA, antiga.getLastRow() - 1, 1).getValues().forEach(function (l) {
@@ -546,19 +549,28 @@ function separarAbaAntiga_(nomeProcurado) {
   return novo === nomeProcurado ? antiga : null;
 }
 
+/**
+ * Abas feitas antes de 16/12/2026 têm a coluna C "Padrão" (Mercosul/Antiga).
+ * Ela sai sozinha na primeira lavagem que chegar, para as colunas baterem
+ * com o código novo. Só apaga se o título da coluna C for mesmo "Padrão".
+ */
+function tirarColunaPadrao_(aba) {
+  if (aba.getMaxColumns() >= 3 && aba.getRange(1, 3).getValue() === 'Padrão') aba.deleteColumn(3);
+}
+
 function formatarAbaLavagens_(aba) {
   aba.getRange(1, 1, 1, CAB_LAVAGENS.length).setValues([CAB_LAVAGENS])
     .setFontWeight('bold').setBackground('#0b5d7a').setFontColor('#ffffff');
   aba.setFrozenRows(1);
-  [140, 100, 90, 95, 60, 220, 130, 220, 120, 110, 100, 150, 120]
+  [140, 100, 95, 60, 220, 130, 220, 120, 110, 100, 150, 120]
     .forEach(function (w, i) { aba.setColumnWidth(i + 1, w); });
   aba.getRange('B:B').setFontWeight('bold').setFontFamily('Roboto Mono');
 }
 
 /**
  * A Planilha Google aguenta até 10 milhões de células no arquivo inteiro,
- * contando as colunas vazias. A aba nova vem com 26 colunas e só usamos 13:
- * apagar as 13 vazias dobra quantas lavagens cabem (de ~380 mil para ~760 mil).
+ * contando as colunas vazias. A aba nova vem com 26 colunas e só usamos 12:
+ * apagar as 14 vazias dobra quantas lavagens cabem (de ~380 mil para ~760 mil).
  * Só apaga se estiverem vazias de verdade. Vale para cada aba de mês.
  */
 function garantirColunas_(aba) {

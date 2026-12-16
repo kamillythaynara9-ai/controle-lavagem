@@ -135,7 +135,7 @@ console.log('');
 
 // ---------------------------------------------------------------- conferência
 const linhas = abaLavagens(amb.abas).dados.slice(1);
-const ids = linhas.map((l) => l[12]);
+const ids = linhas.map((l) => l[11]);
 const unicos = new Set(ids);
 const perdidos = [...idsCriados].filter((id) => !unicos.has(id));
 const fotos = amb.arquivos.length;

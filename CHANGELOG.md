@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.4.4 (16/12/2026): sem a coluna "Padrão" (só o Codigo.gs mudou)
+- A planilha não tem mais a coluna C "Padrão" (as placas são todas Mercosul). A Data passa para a coluna C.
+- Abas já existentes perdem a coluna sozinhas na próxima lavagem que chegar (só se o título da coluna C for "Padrão").
+
 ## 1.4.3 (15/12/2026): planilha separada por mês (só o Codigo.gs mudou)
 - Cada mês tem a sua aba ("12 - Dezembro 2026", "01 - Janeiro 2027"...), criada sozinha na virada do mês, em ordem.
 - A lavagem vai para o mês em que foi feita, mesmo se chegar atrasada (sem internet na virada).
