@@ -223,3 +223,85 @@ test('nome e ordem das abas na virada do ano', () => {
   assert.ok(g.chaveAbaMes_('12 - Dezembro 2026') < g.chaveAbaMes_('01 - Janeiro 2027'));
   assert.equal(g.chaveAbaMes_('Funcionários'), null);
 });
+
+// ------------------------------------------------ fotos no Drive do dono (link de ativação)
+
+test('link de ativação: só o dono ativa; outra conta não consegue', () => {
+  const { abrirLink, usuario, gatilhos, props } = ambiente();
+  usuario.email = 'estranho@gmail.com';
+  assert.match(abrirLink(), /Só o dono/);
+  assert.equal(gatilhos.length, 0);
+  assert.equal(props.get('DRIVE_DO_DONO'), undefined);
+  usuario.email = 'DONO@cliente.com';
+  assert.match(abrirLink(), /ativado/);
+  assert.equal(gatilhos.length, 1);
+  assert.equal(gatilhos[0].getHandlerFunction(), 'guardarFotosPendentes');
+  assert.equal(props.get('DRIVE_DO_DONO'), 'dono@cliente.com');
+  abrirLink(); // abrir de novo não cria outro ajudante
+  assert.equal(gatilhos.length, 1);
+});
+
+test('depois de ativar: foto não fica no Drive da DERS, vai para o do dono com link', () => {
+  const { g, post, abas, arquivos, abrirLink, usuario, pastasCriadas, props } = ambiente();
+  // antes: lavagem de teste da DERS cria pasta e foto na conta da DERS
+  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
+  assert.equal(post({ acao: 'registrar', token, registro: reg() }).ok, true);
+  assert.equal(arquivos[0].por, 'ders@gmail.com');
+  // dono ativa pelo celular
+  usuario.email = 'dono@cliente.com';
+  abrirLink();
+  const pastaDono = pastasCriadas.find((p) => p.por === 'dono@cliente.com');
+  assert.ok(pastaDono, 'pasta criada no Drive do dono');
+  assert.equal(props.get('PASTA_FOTOS'), pastaDono.id);
+  // lavagens chegam pela publicação da DERS
+  usuario.email = 'ders@gmail.com';
+  const foto = Buffer.alloc(120000, 7).toString('base64'); // foto grande: vai em pedaços
+  const r = reg({ foto });
+  assert.equal(post({ acao: 'registrar', token, registro: r }).ok, true);
+  assert.equal(arquivos.length, 1, 'nenhuma foto nova criada pela DERS');
+  const aba = abaLavagens(abas);
+  const linha = aba.dados.find((l) => l[11] === r.id);
+  assert.equal(linha[9], 'Guardando no Drive…');
+  const fila = abas.get('Fotos a guardar (não mexer)');
+  assert.ok(fila.escondida, 'aba da fila escondida');
+  assert.ok(fila.dados[0][4] >= 4, 'foto em pedaços');
+  // o ajudante roda na conta do dono
+  usuario.email = 'dono@cliente.com';
+  g.guardarFotosPendentes();
+  assert.equal(arquivos.length, 2);
+  const nova = arquivos[1];
+  assert.equal(nova.por, 'dono@cliente.com');
+  assert.equal(nova.pasta, pastaDono.id);
+  assert.equal(Buffer.from(nova.bytes).toString('base64'), foto, 'foto inteira, sem estragar');
+  assert.equal(linha[9].link, 'https://drive/' + nova.nome);
+  assert.equal(fila.getLastRow(), 0, 'fila vazia');
+  assert.equal(props.get('FOTOS_PENDENTES'), '0');
+  // sem nada na fila, o ajudante sai na hora
+  g.guardarFotosPendentes();
+  assert.equal(arquivos.length, 2);
+});
+
+test('ajudante: se uma foto falhar, ela fica na fila e as outras seguem', () => {
+  const { g, post, abas, arquivos, abrirLink, usuario } = ambiente();
+  const { token } = post({ acao: 'entrar', nome: 'Carlos', pin: '1234' });
+  usuario.email = 'dono@cliente.com'; abrirLink(); usuario.email = 'ders@gmail.com';
+  const r1 = reg(), r2 = reg(), r3 = reg();
+  [r1, r2, r3].forEach((r) => assert.equal(post({ acao: 'registrar', token, registro: r }).ok, true));
+  const fila = abas.get('Fotos a guardar (não mexer)');
+  fila.dados[1][5] = "'não é base64 %%%"; // estraga a 2ª (Buffer ignora, então força erro no nome)
+  fila.dados[1][2] = { toString() { throw new Error('quebrou'); } };
+  usuario.email = 'dono@cliente.com';
+  g.guardarFotosPendentes();
+  assert.equal(arquivos.length, 2);
+  assert.equal(fila.getLastRow(), 1);
+  assert.equal(fila.dados[0][0], r2.id, 'só a que falhou ficou');
+});
+
+test('depois de ativar, a DERS rodando "Preparar a planilha" não cria pasta no Drive dela', () => {
+  const { g, abrirLink, usuario, pastasCriadas, props } = ambiente();
+  usuario.email = 'dono@cliente.com'; abrirLink();
+  props.set('PASTA_FOTOS', 'pasta-que-a-ders-nao-ve');
+  usuario.email = 'ders@gmail.com';
+  assert.throws(() => g.pastaDasFotos_(new Date()), /dono da planilha/);
+  assert.equal(pastasCriadas.filter((p) => p.por === 'ders@gmail.com').length, 0);
+});

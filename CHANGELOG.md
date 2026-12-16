@@ -1,5 +1,10 @@
 # Mudanças
 
+## 1.5.0 (16/12/2026): fotos no Drive do dono da planilha (só o Codigo.gs mudou)
+- Link de ativação: o dono da planilha abre no celular, toca em Permitir e as fotos passam a ir para o Drive dele (ajudante de 1 em 1 minuto na conta dele). Passo a passo em docs/DRIVE-DO-CLIENTE.md.
+- Sem ativação, tudo continua como antes.
+- O código agora pede também permissão para gatilhos e para saber o e-mail de quem abre o link: ao colar, o Google pede autorização de novo.
+
 ## 1.4.4 (16/12/2026): sem a coluna "Padrão" (só o Codigo.gs mudou)
 - A planilha não tem mais a coluna C "Padrão" (as placas são todas Mercosul). A Data passa para a coluna C.
 - Abas já existentes perdem a coluna sozinhas na próxima lavagem que chegar (só se o título da coluna C for "Padrão").

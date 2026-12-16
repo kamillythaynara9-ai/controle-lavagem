@@ -39,10 +39,17 @@ var MAX_TENTATIVAS = 5;
 var BLOQUEIO_SEG = 15 * 60;
 var MAX_FOTO_BYTES = 4 * 1024 * 1024;
 var MAX_MINI_BYTES = 150 * 1024;
+var ABA_FILA_FOTOS = 'Fotos a guardar (não mexer)';
+var TEXTO_GUARDANDO = 'Guardando no Drive…';
+var PEDACO = 45000; // uma célula guarda até 50 mil letras: a foto vai em pedaços
 
 // ---------------------------------------------------------------- entrada web
 
-function doGet() {
+function doGet(e) {
+  // Link de ativação (publicação "executar como: usuário que acessa o app"):
+  // o DONO da planilha abre no celular, toca em Permitir e as fotos passam a ir
+  // para o Drive dele. Ver docs/DRIVE-DO-CLIENTE.md.
+  if (e && e.parameter && e.parameter.ativar !== undefined) return paginaAtivacao_();
   return json_({ ok: true, app: 'controle-lavagem', versao: 1 });
 }
 
@@ -142,10 +149,12 @@ function acaoRegistrar_(corpo) {
   var aba = abaDoMes_(quando, false);
   // Já chegou antes (reenvio)? Responde na hora, sem esperar a fila de gravação.
   if (aba && idJaExiste_(aba, r.id)) return { ok: true, duplicado: true, id: r.id };
-  // A foto vai para o Drive ANTES da trava: é a parte demorada (1 a 3 s) e assim
-  // vários celulares não ficam esperando um ao outro. Se a mesma lavagem chegar
-  // duas vezes ao mesmo tempo, salvarFoto_ reaproveita o arquivo pelo ID.
-  var arquivo = salvarFoto_(r);
+  // Sem ativação: a foto vai para o Drive de quem publicou, ANTES da trava (é a
+  // parte demorada, 1 a 3 s; assim vários celulares não esperam um ao outro).
+  // Com a ativação do dono: a foto espera na aba escondida e o ajudante que roda
+  // na conta do dono leva para o Drive dele em até 1 minuto.
+  var driveDoDono = !!PropertiesService.getScriptProperties().getProperty('DRIVE_DO_DONO');
+  var arquivo = driveDoDono ? null : salvarFoto_(r);
 
   var trava = LockService.getScriptLock();
   if (!trava.tryLock(25000)) {
@@ -166,8 +175,13 @@ function acaoRegistrar_(corpo) {
     aba.getRange(n, COL.DATA).setNumberFormat('dd/MM/yyyy');
     aba.getRange(n, COL.HORA).setNumberFormat('HH:mm');
     aba.getRange(n, COL.RECEBIDO).setNumberFormat('dd/MM/yyyy HH:mm:ss');
-    aba.getRange(n, COL.ARQUIVO).setRichTextValue(
-      SpreadsheetApp.newRichTextValue().setText('Abrir foto').setLinkUrl(arquivo.getUrl()).build());
+    if (arquivo) {
+      aba.getRange(n, COL.ARQUIVO).setRichTextValue(
+        SpreadsheetApp.newRichTextValue().setText('Abrir foto').setLinkUrl(arquivo.getUrl()).build());
+    } else {
+      aba.getRange(n, COL.ARQUIVO).setValue(TEXTO_GUARDANDO);
+      porNaFilaDeFotos_(r, aba.getName());
+    }
     colocarMiniatura_(aba, n, r);
     SpreadsheetApp.flush();
     return { ok: true, id: r.id };
@@ -295,6 +309,12 @@ function pastaDasFotos_(quando) {
   var raiz;
   try { raiz = DriveApp.getFolderById(props.getProperty('PASTA_FOTOS')); }
   catch (e) {
+    // Depois da ativação, a pasta é do dono. Outra conta (ex.: a DERS rodando
+    // "Preparar a planilha") não pode criar uma pasta nova no Drive dela.
+    var dono = props.getProperty('DRIVE_DO_DONO');
+    if (dono && String(Session.getEffectiveUser().getEmail()).toLowerCase() !== dono) {
+      throw new Error('A pasta de fotos é do dono da planilha; só a conta dele guarda fotos.');
+    }
     raiz = DriveApp.createFolder('Controle de Lavagem · Fotos das placas');
     props.setProperty('PASTA_FOTOS', raiz.getId());
   }
@@ -371,7 +391,7 @@ function configurar() {
   var padrao = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
   if (padrao && padrao.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(padrao);
 
-  pastaDasFotos_(new Date());
+  if (!PropertiesService.getScriptProperties().getProperty('DRIVE_DO_DONO')) pastaDasFotos_(new Date());
   avisar_('Planilha pronta.\n\nAgora, na aba "Funcionários", escreva o nome, SIM e o PIN de cada lavador ' +
     '(o PIN se esconde sozinho). E troque os exemplos da aba "Tipos de lavagem" pelas lavagens de verdade.');
 }
@@ -634,4 +654,130 @@ function erro_(codigo, mensagem) { return { ok: false, erro: codigo, mensagem: m
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+
+// ---------------------------------------------------------------- fotos no Drive do dono
+
+/*
+ * Por que assim: no Gmail comum, todo arquivo é de quem o cria. Os envios dos
+ * lavadores rodam na conta de quem publicou o app (a DERS). Para a foto ser do
+ * DONO da planilha (o cliente), quem cria o arquivo tem que ser a conta dele.
+ * O link de ativação faz o dono autorizar um "ajudante" (gatilho de 1 em 1
+ * minuto) que roda na conta dele: ele pega as fotos da aba escondida, guarda
+ * no Drive do dono e põe o link "Abrir foto" na linha da lavagem.
+ */
+
+function porNaFilaDeFotos_(r, nomeAba) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var fila = ss.getSheetByName(ABA_FILA_FOTOS);
+  if (!fila) {
+    fila = ss.insertSheet(ABA_FILA_FOTOS);
+    fila.hideSheet();
+  }
+  var partes = [];
+  // O apóstrofo faz a planilha guardar como texto (um pedaço começando com + ou = viraria conta).
+  for (var i = 0; i < r.foto.length; i += PEDACO) partes.push("'" + r.foto.slice(i, i + PEDACO));
+  // ID, aba, placa, data, nº de pedaços, pedaços...
+  fila.appendRow([r.id, nomeAba, r.placa, r.criadoEm, partes.length].concat(partes));
+  PropertiesService.getScriptProperties().setProperty('FOTOS_PENDENTES', '1');
+}
+
+/** Roda sozinho de 1 em 1 minuto NA CONTA DO DONO (criado pelo link de ativação). */
+function guardarFotosPendentes() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('FOTOS_PENDENTES') !== '1') return; // nada a fazer: sai na hora
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var fila = ss.getSheetByName(ABA_FILA_FOTOS);
+  if (!fila || fila.getLastRow() < 1) { props.setProperty('FOTOS_PENDENTES', '0'); return; }
+
+  var inicio = Date.now();
+  var linhas = fila.getRange(1, 1, fila.getLastRow(), fila.getLastColumn()).getValues();
+  var feitos = {};
+  for (var i = 0; i < linhas.length && Date.now() - inicio < 4 * 60 * 1000; i++) {
+    var l = linhas[i], id = String(l[0]);
+    if (!id) continue;
+    try {
+      var foto = l.slice(5, 5 + Number(l[4])).map(function (p) { return String(p).replace(/^'/, ''); }).join('');
+      var arq = salvarFoto_({ id: id, placa: String(l[2]), criadoEm: new Date(l[3]).toISOString(), foto: foto });
+      ligarFoto_(String(l[1]), id, arq.getUrl());
+      feitos[id] = true;
+    } catch (err) {
+      // fica na fila e tenta de novo no próximo minuto
+      console.error('Foto ' + id + ' não foi guardada: ' + (err && err.message));
+    }
+  }
+
+  // Tira da fila só o que foi guardado (de baixo para cima, dentro da trava,
+  // porque o app pode estar pondo foto nova na fila ao mesmo tempo).
+  var trava = LockService.getScriptLock();
+  trava.waitLock(30000);
+  try {
+    var ids = fila.getLastRow() ? fila.getRange(1, 1, fila.getLastRow(), 1).getValues() : [];
+    for (var k = ids.length - 1; k >= 0; k--) if (feitos[String(ids[k][0])]) fila.deleteRow(k + 1);
+    if (fila.getLastRow() < 1) props.setProperty('FOTOS_PENDENTES', '0');
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+function ligarFoto_(nomeAba, id, url) {
+  var aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nomeAba);
+  if (!aba || aba.getLastRow() < 2) return;
+  var achou = aba.getRange(2, COL.ID, aba.getLastRow() - 1, 1)
+    .createTextFinder(id).matchEntireCell(true).findNext();
+  if (!achou) return;
+  aba.getRange(achou.getRow(), COL.ARQUIVO).setRichTextValue(
+    SpreadsheetApp.newRichTextValue().setText('Abrir foto').setLinkUrl(url).build());
+}
+
+function paginaAtivacao_() {
+  var r;
+  try { r = ativarDriveDoDono_(); }
+  catch (err) {
+    console.error('Ativação falhou: ' + (err && err.message));
+    r = { titulo: 'Não deu certo', texto: 'Tente abrir o link de novo. Se continuar, avise quem instalou o app.' };
+  }
+  var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"></head>' +
+    '<body style="font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 20px;color:#1b252b">' +
+    '<h1 style="font-size:24px">' + esc(r.titulo) + '</h1><p style="font-size:17px;line-height:1.5">' + esc(r.texto) + '</p></body></html>';
+  return HtmlService.createHtmlOutput(html).setTitle('Fotos no seu Drive')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** Roda na conta de quem abriu o link. Só o dono da planilha pode ativar. */
+function ativarDriveDoDono_() {
+  var email = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var dono = ss.getOwner() ? String(ss.getOwner().getEmail()).toLowerCase() : '';
+  if (!email || !dono || email !== dono) {
+    return { titulo: 'Só o dono da planilha pode ativar',
+      texto: 'Abra este link entrando com a conta do Google que é dona da planilha.' };
+  }
+  var props = PropertiesService.getScriptProperties();
+  var trava = LockService.getScriptLock();
+  trava.waitLock(30000);
+  try {
+    var pasta = null;
+    try {
+      pasta = DriveApp.getFolderById(props.getProperty('PASTA_FOTOS'));
+      if (String(pasta.getOwner().getEmail()).toLowerCase() !== dono) pasta = null; // pasta de outra conta (ex.: da DERS)
+    } catch (e) { pasta = null; }
+    if (!pasta) {
+      pasta = DriveApp.createFolder('Controle de Lavagem · Fotos das placas');
+      props.setProperty('PASTA_FOTOS', pasta.getId());
+    }
+    // um ajudante só (abrir o link de novo não cria outro)
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === 'guardarFotosPendentes') ScriptApp.deleteTrigger(t);
+    });
+    ScriptApp.newTrigger('guardarFotosPendentes').timeBased().everyMinutes(1).create();
+    props.setProperty('DRIVE_DO_DONO', dono);
+  } finally {
+    trava.releaseLock();
+  }
+  return { titulo: 'Pronto, ativado!',
+    texto: 'A partir de agora as fotos do app ficam no seu Google Drive, na pasta "Controle de Lavagem · Fotos das placas". ' +
+      'Pode fechar esta página.' };
 }
