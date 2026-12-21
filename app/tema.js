@@ -6,6 +6,9 @@
      @media (prefers-color-scheme: dark) do próprio site. Não precisa reescrever o CSS.
    - Onde o botão fica: um botão em cada elemento com [data-tema-lugar] (ex.: no menu,
      no topo de cada tela); sem nenhum, um botão pequeno fixo no canto inferior esquerdo.
+   - Site em React/Vue: o próprio site desenha o botão (<button class="ders-tema">, com os dois
+     ícones .ders-sol e .ders-lua) e chama window.dersTema.trocar(); use <html data-tema-sem-solto>
+     para o script não criar o botão solto. O script mantém data-mostra e aria-label do botão.
    - Site que abre sempre num tema (ex.: caixa escuro): <html data-tema-padrao="escuro">. */
 (function () {
   var raiz = document.documentElement;
@@ -122,11 +125,7 @@
     NOVO = function () {
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'ders-tema'; b.innerHTML = ICONES;
-      b.addEventListener('click', function () {
-        var n = efetivo() === 'escuro' ? 'claro' : 'escuro';
-        try { localStorage.setItem(chave, n); } catch (e) {}
-        aplicar();
-      });
+      b.addEventListener('click', trocar);
       return b;
     };
     montar();
@@ -134,6 +133,11 @@
     if (window.MutationObserver) new MutationObserver(montar).observe(document.body, { childList: true, subtree: true });
   }
   var NOVO = null;
+  function trocar() {
+    var n = efetivo() === 'escuro' ? 'claro' : 'escuro';
+    try { localStorage.setItem(chave, n); } catch (e) {}
+    aplicar();
+  }
   function montar() {
     if (!NOVO) return;
     /* Um botão em cada [data-tema-lugar] (ex.: no topo de cada tela); sem nenhum, um botão solto no canto. */
@@ -150,5 +154,5 @@
   document.addEventListener('DOMContentLoaded', function () { criarBotao(); aplicar(); });
   window.addEventListener('load', aplicar);    /* CSS que chegou depois */
   if (escuroAparelho && escuroAparelho.addEventListener) escuroAparelho.addEventListener('change', function () { if (!escolhido()) aplicar(); });
-  window.dersTema = { aplicar: aplicar, atual: efetivo };
+  window.dersTema = { aplicar: aplicar, atual: efetivo, trocar: trocar };
 })();
