@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.6.0 (21/12/2026): botão sol/lua
+- Botão pequeno de sol e lua no topo para trocar entre claro e escuro. Sem escolha, segue o celular, como antes; a escolha fica guardada no celular.
+- Arquivo novo app/tema.js (padrão DERS), já guardado para funcionar sem internet. Versão do app no celular: v1.6.0.
+
 ## 1.5.0 (16/12/2026): fotos no Drive do dono da planilha (só o Codigo.gs mudou)
 - Link de ativação: o dono da planilha abre no celular, toca em Permitir e as fotos passam a ir para o Drive dele (ajudante de 1 em 1 minuto na conta dele). Passo a passo em docs/DRIVE-DO-CLIENTE.md.
 - Sem ativação, tudo continua como antes.

@@ -255,3 +255,8 @@ fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: colu
   .opcoes { grid-template-columns: repeat(3, 1fr); }
   .opcoes .opcao:last-child:nth-child(odd) { grid-column: auto; }
 }
+
+/* Botão sol/lua (tema.js) */
+.topo .tema-lugar { display: inline-flex; align-items: center; color: var(--texto, currentColor); }
+.topo .situacao:not([hidden]) { margin-left: auto; }
+.topo .tema-lugar .ders-tema.ders-tema { width: 44px; height: 44px; } /* padrão do app: toque de 44 px */
